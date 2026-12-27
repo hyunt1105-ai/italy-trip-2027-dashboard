@@ -254,6 +254,16 @@ with h_col3:
                     st.success("비밀번호가 안전하게 변경되었습니다.")
                     st.rerun()
         st.divider()
+        diag = db.get_cloud_status_diagnostics()
+        st.markdown("**☁️ 클라우드 저장소 연동 상태**")
+        st.caption(
+            f"• 시트 ID (`GSHEETS_SPREADSHEET_ID`): {'✅ 설정됨' if diag['has_sheet_id'] else '❌ 미설정'}\n"
+            f"• 서비스 계정 (`[gcp_service_account]`): {'✅ 설정됨' if diag['has_sa'] else '❌ 미설정'}\n"
+            f"• 현재 모드: **{db.get_backend_name()}**"
+        )
+        if not diag["connected"]:
+            st.caption("우측 하단 `Manage app → Settings → Secrets`에 위 두 항목을 입력하면 즉시 클라우드(Google Sheets)로 전환됩니다.")
+        st.divider()
         if st.button("🚪 로그아웃 (화면 잠금)", width="stretch"):
             st.session_state["authenticated"] = False
             st.rerun()

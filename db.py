@@ -87,18 +87,93 @@ FLOAT_COLUMNS = {"rating"}
 # Backend Detection & Google Sheets Client
 # ---------------------------------------------------------------------------
 
+_LAST_CLOUD_ERROR: str | None = None
+
+
+def _extract_spreadsheet_id(raw: str) -> str:
+    val = str(raw).strip()
+    if "/spreadsheets/d/" in val:
+        part = val.split("/spreadsheets/d/", 1)[1]
+        return part.split("/", 1)[0].split("?", 1)[0].strip()
+    return val
+
+
+def _normalize_sa_info(raw_sa: Any) -> dict[str, Any] | None:
+    import json
+
+    if isinstance(raw_sa, str):
+        s = raw_sa.strip()
+        if not s:
+            return None
+        try:
+            sa = json.loads(s)
+        except Exception:
+            return None
+    else:
+        try:
+            sa = dict(raw_sa)
+        except Exception:
+            return None
+
+    if not isinstance(sa, dict) or not sa.get("client_email") or not sa.get("private_key"):
+        return None
+    if isinstance(sa.get("private_key"), str):
+        sa["private_key"] = sa["private_key"].replace("\\n", "\n")
+    return sa
+
+
 def _get_gsheets_secrets() -> tuple[str, dict[str, Any]] | None:
     """Return (spreadsheet_id, service_account_dict) if configured in st.secrets."""
     try:
         import streamlit as st
 
-        spreadsheet_id = st.secrets.get("GSHEETS_SPREADSHEET_ID")
-        sa_info = st.secrets.get("gcp_service_account")
+        spreadsheet_id = None
+        for key in ("GSHEETS_SPREADSHEET_ID", "SPREADSHEET_ID", "GOOGLE_SHEET_ID", "SHEET_ID"):
+            val = st.secrets.get(key)
+            if val is not None and str(val).strip():
+                spreadsheet_id = _extract_spreadsheet_id(str(val))
+                break
+
+        sa_info = None
+        for key in ("gcp_service_account", "google_service_account", "service_account", "GCP_SERVICE_ACCOUNT_JSON"):
+            raw = st.secrets.get(key)
+            if raw is not None:
+                sa_info = _normalize_sa_info(raw)
+                if sa_info:
+                    break
+
         if spreadsheet_id and sa_info:
-            return str(spreadsheet_id).strip(), dict(sa_info)
+            return spreadsheet_id, sa_info
     except Exception:
         pass
     return None
+
+
+def get_cloud_status_diagnostics() -> dict[str, Any]:
+    """Return safe (non-secret) diagnostics for cloud Google Sheets setup."""
+    has_sheet_id = False
+    has_sa = False
+    try:
+        import streamlit as st
+
+        for key in ("GSHEETS_SPREADSHEET_ID", "SPREADSHEET_ID", "GOOGLE_SHEET_ID", "SHEET_ID"):
+            val = st.secrets.get(key)
+            if val is not None and str(val).strip():
+                has_sheet_id = True
+                break
+        for key in ("gcp_service_account", "google_service_account", "service_account", "GCP_SERVICE_ACCOUNT_JSON"):
+            raw = st.secrets.get(key)
+            if raw is not None and _normalize_sa_info(raw):
+                has_sa = True
+                break
+    except Exception:
+        pass
+    return {
+        "connected": is_cloud_backend(),
+        "has_sheet_id": has_sheet_id,
+        "has_sa": has_sa,
+        "last_error": _LAST_CLOUD_ERROR,
+    }
 
 
 def is_cloud_backend() -> bool:
