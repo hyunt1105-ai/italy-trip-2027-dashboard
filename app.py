@@ -224,12 +224,15 @@ with nav_banner_l:
     st.info("🗺️ **동행자 공유용 별도 페이지**: 도시별 확정 숙소 위치 지도 · 평점/후기 · 기차역/항구 동선을 한눈에 확인하세요.")
 with nav_banner_r:
     st.write("")
-    st.page_link(
-        "pages/1_확정_숙소_가이드.py",
-        label="🏠 도시별 확정 숙소 · 지도·동선 가이드 열기",
-        icon="🗺️",
-        use_container_width=True,
-    )
+    try:
+        st.page_link(
+            "pages/1_stays_guide.py",
+            label="🏠 도시별 확정 숙소 · 지도·동선 가이드 열기",
+            icon="🗺️",
+            use_container_width=True,
+        )
+    except Exception:
+        st.caption("👈 좌측 사이드바에서 **stays guide** 페이지를 열어 확인하세요.")
 
 st.divider()
 
