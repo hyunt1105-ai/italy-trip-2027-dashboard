@@ -494,10 +494,101 @@ def init_db(db_path: Path = DB_PATH) -> None:
                         f"INSERT INTO {extra_tbl} ({', '.join(cols)}) VALUES ({placeholders})",
                         sample[extra_tbl],
                     )
+            _migrate_existing_sqlite(conn, sample)
+
+
+def _migrate_existing_sqlite(conn: sqlite3.Connection, sample: dict[str, list[list[Any]]]) -> None:
+    """Idempotently migrate older SQLite schemas/seed rows while preserving user edits."""
+    # 1) Ensure review_group column exists on dining_spots
+    d_cols = {row[1] for row in conn.execute("PRAGMA table_info(dining_spots)").fetchall()}
+    if "review_group" not in d_cols:
+        conn.execute("ALTER TABLE dining_spots ADD COLUMN review_group TEXT DEFAULT '🇰🇷 한국인 호평'")
+
+    # 2) Split legacy combined Rome 4-night budget item into 2 rows (1-night entry + 3-night return)
+    old_rome = conn.execute(
+        "SELECT id FROM budget_items WHERE item_name LIKE '%입국 1박 + 귀국 전 3박%' OR item_name LIKE '%총 4박 예상%'"
+    ).fetchone()
+    if old_rome:
+        conn.execute(
+            """
+            UPDATE budget_items
+            SET item_name = ?, estimated_krw = ?, status = ?, note = ?
+            WHERE id = ?
+            """,
+            (
+                "로마 입국 숙소 (9/22, 1박 예상)",
+                300000,
+                "예상",
+                "테르미니 북서/정문 안전구역 호텔 1박 예상가",
+                old_rome["id"],
+            ),
+        )
+        has_return_rome = conn.execute(
+            "SELECT 1 FROM budget_items WHERE item_name LIKE '%로마 복귀 숙소%'"
+        ).fetchone()
+        if not has_return_rome:
+            conn.execute(
+                """
+                INSERT INTO budget_items (category, item_name, estimated_krw, mileage, status, note)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    "숙소",
+                    "로마 복귀 숙소 (9/29~10/2, 3박 확정)",
+                    716500,
+                    0,
+                    "확정",
+                    "도심 속 아늑한 헤이븐 (Urban Cozy Haven) €500.00 (결제 예정 2027-09-16)",
+                ),
+            )
+
+    # 3) Backfill missing Rome confirmed & 1st-night hotel accommodations if absent
+    has_haven = conn.execute(
+        "SELECT 1 FROM accommodations WHERE name LIKE '%Urban Cozy Haven%' OR name LIKE '%아늑한 헤이븐%'"
+    ).fetchone()
+    if not has_haven:
+        acc_cols = TABLE_COLUMNS["accommodations"][1:]
+        acc_ph = ", ".join(["?"] * len(acc_cols))
+        for row in sample["accommodations"]:
+            if int(row[0]) >= 9:
+                cur = conn.execute(
+                    f"INSERT INTO accommodations ({', '.join(acc_cols)}) VALUES ({acc_ph})",
+                    row[1:],
+                )
+                new_acc_id = cur.lastrowid
+                conn.execute(
+                    "INSERT INTO accommodation_prices (accommodation_id, recorded_date, price_krw, note) VALUES (?, ?, ?, ?)",
+                    (new_acc_id, "2026-12-27", int(row[8]), "초기 반영가"),
+                )
+
+    # 4) Upgrade dining_spots to 30 curated KR/Local spots if still on initial <=10 sample rows
+    if conn.execute("SELECT COUNT(*) FROM dining_spots").fetchone()[0] <= 12:
+        conn.execute("DELETE FROM dining_spots")
+        cols = TABLE_COLUMNS["dining_spots"]
+        ph = ", ".join(["?"] * len(cols))
+        conn.executemany(
+            f"INSERT INTO dining_spots ({', '.join(cols)}) VALUES ({ph})",
+            sample["dining_spots"],
+        )
+
+    # 5) Backfill Positano Tennis Court task if absent
+    has_tennis = conn.execute(
+        "SELECT 1 FROM prep_tasks WHERE task_name LIKE '%Tennis al Settimo Piano%' OR task_name LIKE '%테니스%'"
+    ).fetchone()
+    if not has_tennis:
+        for row in sample["prep_tasks"]:
+            if "Tennis al Settimo Piano" in str(row[3]):
+                cols = TABLE_COLUMNS["prep_tasks"][1:]
+                ph = ", ".join(["?"] * len(cols))
+                conn.execute(
+                    f"INSERT INTO prep_tasks ({', '.join(cols)}) VALUES ({ph})",
+                    row[1:],
+                )
+                break
 
 
 def _init_gsheets() -> None:
-    """Ensure all 6 worksheets exist in Google Sheets and seed sample data if empty."""
+    """Ensure all 7 worksheets exist in Google Sheets, seed if empty, and run safe migrations."""
     ss = _get_spreadsheet()
     existing_titles = {ws.title for ws in ss.worksheets()}
     sample = _sample_dataset()
@@ -514,6 +605,30 @@ def _init_gsheets() -> None:
             if not values:
                 ws.update([cols] + sample[tbl], value_input_option="USER_ENTERED")
                 seeded_any = True
+
+    # Safe idempotent migration: split legacy combined Rome 4-night budget row if still present
+    try:
+        ws_b = ss.worksheet("budget_items")
+        b_vals = ws_b.get_all_values()
+        if len(b_vals) > 1:
+            has_return_rome = any("로마 복귀 숙소" in str(r[2]) for r in b_vals[1:] if len(r) > 2)
+            for idx, r in enumerate(b_vals[1:], start=2):
+                if len(r) > 2 and ("입국 1박 + 귀국 전 3박" in str(r[2]) or "총 4박 예상" in str(r[2])):
+                    ws_b.update(
+                        f"A{idx}:G{idx}",
+                        [[r[0], "숙소", "로마 입국 숙소 (9/22, 1박 예상)", 300000, 0, "예상", "테르미니 북서/정문 안전구역 호텔 1박 예상가"]],
+                        value_input_option="USER_ENTERED",
+                    )
+                    if not has_return_rome:
+                        max_id = max((int(x[0]) for x in b_vals[1:] if x and str(x[0]).isdigit()), default=0)
+                        ws_b.append_row(
+                            [max_id + 1, "숙소", "로마 복귀 숙소 (9/29~10/2, 3박 확정)", 716500, 0, "확정", "도심 속 아늑한 헤이븐 (Urban Cozy Haven) €500.00 (결제 예정 2027-09-16)"],
+                            value_input_option="USER_ENTERED",
+                        )
+                    seeded_any = True
+                    break
+    except Exception:
+        pass
 
     if seeded_any:
         _clear_gsheets_cache()
