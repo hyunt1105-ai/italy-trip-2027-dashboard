@@ -741,16 +741,31 @@ with tab2:
         df_budget = pd.DataFrame(budget_items)
         b_col1, b_col2 = st.columns([2, 3])
         with b_col1:
-            cat_sum = df_budget.groupby("category", as_index=False)["estimated_krw"].sum()
-            fig_budget = px.pie(
-                cat_sum,
-                names="category",
-                values="estimated_krw",
-                hole=0.45,
-                title="카테고리별 예상 현금 비중",
+            chart_mode = st.radio(
+                "차트 보기",
+                ["카테고리별", "숙소·항목별 상세"],
+                horizontal=True,
+                key="budget_chart_mode",
             )
+            if chart_mode == "카테고리별":
+                cat_sum = df_budget.groupby("category", as_index=False)["estimated_krw"].sum()
+                fig_budget = px.pie(
+                    cat_sum,
+                    names="category",
+                    values="estimated_krw",
+                    hole=0.45,
+                    title="카테고리별 예상 현금 비중",
+                )
+            else:
+                fig_budget = px.pie(
+                    df_budget,
+                    names="item_name",
+                    values="estimated_krw",
+                    hole=0.45,
+                    title="항목별 예상 현금 비중 (로마 입국·복귀 분리)",
+                )
             fig_budget.update_traces(textposition="inside", textinfo="percent+label")
-            fig_budget.update_layout(height=330, showlegend=False, margin=dict(l=10, r=10, t=40, b=10))
+            fig_budget.update_layout(height=360, showlegend=False, margin=dict(l=10, r=10, t=40, b=10))
             st.plotly_chart(fig_budget, width="stretch")
 
         with b_col2:
@@ -769,7 +784,7 @@ with tab2:
                 ["category", "item_name", "estimated_krw", "eur_display", "mileage", "status", "note"]
             ]
             df_b_display.columns = ["카테고리", "항목", "원화 (KRW)", "유로 환산 (€)", "마일리지", "상태", "메모"]
-            st.dataframe(df_b_display, width="stretch", hide_index=True, height=330)
+            st.dataframe(df_b_display, width="stretch", hide_index=True)
 
     b_form1, b_form2 = st.columns(2)
     with b_form1:
