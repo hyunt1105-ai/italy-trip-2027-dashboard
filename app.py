@@ -12,6 +12,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 import db
+import stays_guide
 
 TRIP_START_DATE = date(2027, 9, 22)
 TRIP_END_DATE = date(2027, 10, 2)
@@ -134,6 +135,19 @@ def fmt_dual(amount_krw: int | float) -> str:
 # Load Data for KPIs & Alerts
 # ---------------------------------------------------------------------------
 accommodations = db.fetch_accommodations_with_latest_price()
+
+# Route to dedicated Confirmed Stays & Transit Guide page when requested via URL or button
+if st.query_params.get("page") == "stays_guide":
+    st.session_state["active_page"] = "stays_guide"
+if st.session_state.get("active_page") == "stays_guide":
+    stays_guide.render_stays_guide_page(
+        accommodations=accommodations,
+        eur_krw_rate=eur_krw_rate,
+        rate_as_of=rate_as_of,
+        rate_is_live=rate_is_live,
+    )
+    st.stop()
+
 itinerary_rows = db.fetch_itinerary()
 budget_items = db.fetch_budget_items()
 
@@ -224,15 +238,13 @@ with nav_banner_l:
     st.info("🗺️ **동행자 공유용 별도 페이지**: 도시별 확정 숙소 위치 지도 · 평점/후기 · 기차역/항구 동선을 한눈에 확인하세요.")
 with nav_banner_r:
     st.write("")
-    try:
-        st.page_link(
-            "pages/1_stays_guide.py",
-            label="🏠 도시별 확정 숙소 · 지도·동선 가이드 열기",
-            icon="🗺️",
-            use_container_width=True,
-        )
-    except Exception:
-        st.caption("👈 좌측 사이드바에서 **stays guide** 페이지를 열어 확인하세요.")
+    if st.button("🏠 도시별 확정 숙소 · 지도·동선 가이드 열기", type="primary", width="stretch"):
+        st.session_state["active_page"] = "stays_guide"
+        try:
+            st.query_params["page"] = "stays_guide"
+        except Exception:
+            pass
+        st.rerun()
 
 st.divider()
 

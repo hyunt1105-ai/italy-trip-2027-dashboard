@@ -2,98 +2,30 @@
 
 from __future__ import annotations
 
-from datetime import date
 import html
 import json
-from pathlib import Path
-import sys
 import urllib.parse
-import urllib.request
 from typing import Any
 
 import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
 
-ROOT_DIR = Path(__file__).resolve().parent.parent
-if str(ROOT_DIR) not in sys.path:
-    sys.path.insert(0, str(ROOT_DIR))
 
-import db
-
-FALLBACK_EUR_KRW = 1433.0
-
-st.set_page_config(
-    page_title="도시별 확정 숙소 · 위치·동선 가이드",
-    page_icon="🗺️",
-    layout="wide",
-)
-
-
-def _get_configured_pin() -> str | None:
-    try:
-        pin = st.secrets.get("APP_PIN")
-        return str(pin).strip() if pin is not None and str(pin).strip() else None
-    except Exception:
-        return None
-
-
-configured_pin = _get_configured_pin()
-if configured_pin:
-    if not st.session_state.get("authenticated", False):
-        st.title("🔒 2027 남부 이탈리아 확정 숙소 가이드")
-        st.caption("개인용 대시보드입니다. 접속 비밀번호(PIN)를 입력해 주세요.")
-        with st.form("pin_login_form_guide"):
-            pin_input = st.text_input("접속 비밀번호(PIN)", type="password")
-            if st.form_submit_button("접속", width="stretch"):
-                if pin_input == configured_pin:
-                    st.session_state["authenticated"] = True
-                    st.rerun()
-                else:
-                    st.error("비밀번호가 올바르지 않습니다.")
-        st.stop()
-
-
-@st.cache_data(ttl=3600, show_spinner=False)
-def fetch_eur_krw_rate() -> tuple[float, str, bool]:
-    endpoints = [
-        ("https://api.frankfurter.app/latest?from=EUR&to=KRW", "frankfurter"),
-        ("https://open.er-api.com/v6/latest/EUR", "open-er-api"),
-    ]
-    for url, _ in endpoints:
-        try:
-            req = urllib.request.Request(url, headers={"User-Agent": "italy-trip-tracker/1.0"})
-            with urllib.request.urlopen(req, timeout=4) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-            krw = data.get("rates", {}).get("KRW")
-            if krw and float(krw) > 500:
-                as_of = str(data.get("date") or data.get("time_last_update_utc") or date.today().isoformat())[:16]
-                return round(float(krw), 2), as_of, True
-        except Exception:
-            continue
-    return FALLBACK_EUR_KRW, "오프라인 기본값", False
-
-
-db.init_db()
-eur_krw_rate, rate_as_of, rate_is_live = fetch_eur_krw_rate()
-all_accommodations = db.fetch_accommodations_with_latest_price()
-confirmed_db_rows = [a for a in all_accommodations if a["status"] == "예약 확정"]
-
-
-def fmt_krw(amount: int | float) -> str:
+def _fmt_krw(amount: int | float) -> str:
     return f"₩{int(round(amount)):,}"
 
 
-def fmt_eur(amount_krw: int | float) -> str:
+def _fmt_eur(amount_krw: int | float, eur_krw_rate: float) -> str:
     val = float(amount_krw) / eur_krw_rate if eur_krw_rate else 0.0
     return f"€{val:,.0f}"
 
 
-def fmt_dual(amount_krw: int | float) -> str:
-    return f"{fmt_krw(amount_krw)} ({fmt_eur(amount_krw)})"
+def _fmt_dual(amount_krw: int | float, eur_krw_rate: float) -> str:
+    return f"{_fmt_krw(amount_krw)} ({_fmt_eur(amount_krw, eur_krw_rate)})"
 
 
-def gmaps_dir_url(origin_lat: float, origin_lng: float, dest_lat: float, dest_lng: float, mode: str = "walking") -> str:
+def _gmaps_dir_url(origin_lat: float, origin_lng: float, dest_lat: float, dest_lng: float, mode: str = "walking") -> str:
     params = urllib.parse.urlencode(
         {
             "api": "1",
@@ -105,7 +37,7 @@ def gmaps_dir_url(origin_lat: float, origin_lng: float, dest_lat: float, dest_ln
     return f"https://www.google.com/maps/dir/?{params}"
 
 
-def gmaps_place_url(lat: float, lng: float, query: str = "") -> str:
+def _gmaps_place_url(lat: float, lng: float, query: str = "") -> str:
     q = query if query else f"{lat},{lng}"
     return f"https://www.google.com/maps/search/?api=1&query={urllib.parse.quote(q)}"
 
@@ -260,7 +192,6 @@ STAY_PROFILES: list[dict[str, Any]] = [
                 "luggage_note": "콜로세움까지 환승 없이 3정거장",
             },
         ],
-        "listing_url": "https://www.airbnb.co.kr/",
     },
     {
         "match_keywords": ["Sorrento Time Guest House"],
@@ -312,7 +243,6 @@ STAY_PROFILES: list[dict[str, Any]] = [
                 "luggage_note": "Villa Comunale 공공 엘리베이터 이용 시 계단 없이 하강",
             },
         ],
-        "listing_url": "https://www.airbnb.co.kr/rooms/27632440",
     },
     {
         "match_keywords": ["D'Amalfi Hospitality", "Domus Mariae"],
@@ -364,7 +294,6 @@ STAY_PROFILES: list[dict[str, Any]] = [
                 "luggage_note": "광장 바로 앞 초역세권",
             },
         ],
-        "listing_url": "https://www.damalfihospitality.com/",
     },
     {
         "match_keywords": ["Casa Palladino"],
@@ -416,12 +345,11 @@ STAY_PROFILES: list[dict[str, Any]] = [
                 "luggage_note": "중심가 초근접 & 조용한 숙면 환경",
             },
         ],
-        "listing_url": "https://www.airbnb.co.kr/rooms/591240085467036808",
     },
 ]
 
 
-def match_db_row(profile: dict[str, Any]) -> dict[str, Any] | None:
+def _match_db_row(profile: dict[str, Any], confirmed_db_rows: list[dict[str, Any]]) -> dict[str, Any] | None:
     for row in confirmed_db_rows:
         if row["city"] != profile["city"]:
             continue
@@ -431,7 +359,7 @@ def match_db_row(profile: dict[str, Any]) -> dict[str, Any] | None:
     return None
 
 
-def build_leaflet_html(
+def _build_leaflet_html(
     center: list[float],
     zoom: int,
     markers: list[dict[str, Any]],
@@ -565,7 +493,11 @@ def build_leaflet_html(
 """
 
 
-def render_stay_card(profile: dict[str, Any], db_row: dict[str, Any] | None) -> None:
+def _render_stay_card(
+    profile: dict[str, Any],
+    db_row: dict[str, Any] | None,
+    eur_krw_rate: float,
+) -> None:
     price_krw = int(db_row["baseline_price_krw"]) if db_row else 0
     nights = int(db_row["nights"]) if db_row else 3
     checkin = db_row["checkin_date"] if db_row else ""
@@ -585,12 +517,11 @@ def render_stay_card(profile: dict[str, Any], db_row: dict[str, Any] | None) -> 
                 per_night = price_krw / max(nights, 1)
                 st.metric(
                     label=f"확정가 ({nights}박 총액)",
-                    value=fmt_krw(price_krw),
-                    delta=f"박당 {fmt_krw(per_night)} · {fmt_eur(price_krw)}",
+                    value=_fmt_krw(price_krw),
+                    delta=f"박당 {_fmt_krw(per_night)} · {_fmt_eur(price_krw, eur_krw_rate)}",
                     delta_color="off",
                 )
 
-        # Essential Info Grid
         c1, c2, c3 = st.columns(3)
         with c1:
             st.markdown("**⭐ 평점 & 평가**")
@@ -610,7 +541,6 @@ def render_stay_card(profile: dict[str, Any], db_row: dict[str, Any] | None) -> 
 
         st.divider()
 
-        # Pros & Cons
         p_col, c_col = st.columns(2)
         with p_col:
             st.markdown("**👍 주요 후기 · 장점**")
@@ -623,7 +553,6 @@ def render_stay_card(profile: dict[str, Any], db_row: dict[str, Any] | None) -> 
 
         st.divider()
 
-        # Transit & Hub Routes
         st.markdown("**🚉 기차역 · 항구 · 중심가 동선 안내**")
         route_rows = []
         link_cols = st.columns(len(profile["routes"]) + 1)
@@ -636,7 +565,7 @@ def render_stay_card(profile: dict[str, Any], db_row: dict[str, Any] | None) -> 
                     "캐리어 · 동선 팁": rt["luggage_note"],
                 }
             )
-            dir_url = gmaps_dir_url(rt["from_lat"], rt["from_lng"], profile["lat"], profile["lng"])
+            dir_url = _gmaps_dir_url(rt["from_lat"], rt["from_lng"], profile["lat"], profile["lng"])
             with link_cols[idx]:
                 st.link_button(
                     f"🗺️ {rt['from_name'].split('(')[0].strip()} → 숙소 길찾기",
@@ -646,252 +575,255 @@ def render_stay_card(profile: dict[str, Any], db_row: dict[str, Any] | None) -> 
         with link_cols[-1]:
             st.link_button(
                 "📍 Google Maps 위치 보기",
-                gmaps_place_url(profile["lat"], profile["lng"], profile["address"]),
+                _gmaps_place_url(profile["lat"], profile["lng"], profile["address"]),
                 use_container_width=True,
             )
 
         st.dataframe(pd.DataFrame(route_rows), width="stretch", hide_index=True)
 
 
-# ---------------------------------------------------------------------------
-# Page Header & Top Navigation
-# ---------------------------------------------------------------------------
-nav_l, nav_r = st.columns([4, 1])
-with nav_l:
-    st.title("🗺️ 도시별 확정 숙소 · 위치 및 동선 가이드")
-    rate_label = "실시간 환율" if rate_is_live else "기준 환율"
-    st.caption(
-        f"2027.09.22 ~ 10.02 (10박 11일 · 로마 → 소렌토 → 아말피 → 로마 귀국) | "
-        f"💶 {rate_label}: €1 = ₩{eur_krw_rate:,.1f} ({rate_as_of})"
-    )
-with nav_r:
-    st.write("")
-    st.page_link("app.py", label="← 메인 트래커로 돌아가기", icon="📊", use_container_width=True)
+def render_stays_guide_page(
+    *,
+    accommodations: list[dict[str, Any]],
+    eur_krw_rate: float,
+    rate_as_of: str,
+    rate_is_live: bool,
+) -> None:
+    """Render the dedicated companion-facing confirmed accommodations & route guide page."""
+    confirmed_db_rows = [a for a in accommodations if a["status"] == "예약 확정"]
 
-# ---------------------------------------------------------------------------
-# Journey Overview Cards (10 Nights at a Glance)
-# ---------------------------------------------------------------------------
-st.subheader("🧭 10박 11일 전체 숙박 한눈에 보기")
-ov1, ov2, ov3, ov4 = st.columns(4)
-with ov1:
-    st.info(
-        "**① 로마 입국 (9/22~23 · 1박)**\n\n"
-        "⏳ **호텔 선정·모니터링 중**\n\n"
-        "테르미니 북서/정문 안전 구역 4곳 추적\n"
-        "(iQ · The Hive · UNA Decò · Artemide)"
-    )
-with ov2:
-    st.success(
-        "**② 소렌토 (9/23~26 · 3박)**\n\n"
-        "✅ **Sorrento Time Guest House**\n\n"
-        "★4.98(351건) · 3층 엘리베이터 · 타소 광장 4분\n"
-        "확정가 €719 (+도시세 €24)"
-    )
-with ov3:
-    st.warning(
-        "**③ 아말피 (9/26~29 · 3박)**\n\n"
-        "⚖️ **2곳 중복 확정 (최종 택1)**\n\n"
-        "A. D'Amalfi (₩83.8만 · 조식·엘리베이터·14㎡)\n"
-        "B. Casa Palladino (€630 · 70㎡·세탁기·26계단)"
-    )
-with ov4:
-    st.success(
-        "**④ 로마 복귀 (9/29~10/2 · 3박)**\n\n"
-        "✅ **도심 속 아늑한 헤이븐**\n\n"
-        "Via dei Mille 41 · 테르미니 북동 도보 3~4분\n"
-        "확정가 €500 (약 ₩71.7만)"
-    )
-
-st.divider()
-
-# ---------------------------------------------------------------------------
-# City Tabs
-# ---------------------------------------------------------------------------
-tab_all, tab_rome, tab_sorrento, tab_amalfi = st.tabs(
-    ["🌍 전체 여정 지도 & 요약표", "🏛️ 로마 (입국 1박 + 복귀 3박)", "🍋 소렌토 (3박 확정)", "🌊 아말피 (3박 택1 확정)"]
-)
-
-with tab_all:
-    st.subheader("🗺️ 이탈리아 전체 확정 숙소 이동 동선 지도")
-    overview_markers = [
-        {
-            "lat": 41.9029,
-            "lng": 12.5048,
-            "kind": "confirmed",
-            "short_label": "①④ 로마: 도심 속 아늑한 헤이븐 (9/29~10/2)",
-            "popup": "<b>로마 복귀 3박 (확정)</b><br/>도심 속 아늑한 헤이븐 · 테르미니 도보 3~4분<br/>€500 (약 ₩716,500)",
-        },
-        {
-            "lat": 40.6257,
-            "lng": 14.3719,
-            "kind": "confirmed",
-            "short_label": "② 소렌토: Sorrento Time (9/23~26)",
-            "popup": "<b>소렌토 3박 (확정)</b><br/>Sorrento Time Guest House · ★4.98(351건)<br/>€719 (+도시세 €24) · 엘리베이터",
-        },
-        {
-            "lat": 40.6347,
-            "lng": 14.6024,
-            "kind": "duplicate",
-            "short_label": "③ 아말피: D'Amalfi / Casa Palladino (9/26~29)",
-            "popup": "<b>아말피 3박 (중복 확정 택1)</b><br/>A: D'Amalfi Hospitality (₩837,831 · 엘리베이터·조식)<br/>B: Casa Palladino (€630 · 70㎡·세탁기)",
-        },
-    ]
-    overview_lines = [
-        {
-            "from": [41.9029, 12.5048],
-            "to": [40.6257, 14.3719],
-            "color": "#2563eb",
-            "label": "9/23 고속열차+사철 (약 2.5시간)",
-        },
-        {
-            "from": [40.6257, 14.3719],
-            "to": [40.6347, 14.6024],
-            "color": "#059669",
-            "label": "9/26 페리 (약 1시간 10분)",
-        },
-    ]
-    components.html(
-        build_leaflet_html([41.25, 13.55], 7, overview_markers, overview_lines, height_px=420),
-        height=430,
-    )
-
-    st.subheader("📋 확정 숙소 핵심 스펙 한눈에 비교")
-    summary_rows = []
-    for p in STAY_PROFILES:
-        row = match_db_row(p)
-        price_val = int(row["baseline_price_krw"]) if row else 0
-        nights_val = int(row["nights"]) if row else 3
-        summary_rows.append(
-            {
-                "도시": p["city"],
-                "구분": p["badge"],
-                "숙소명": p["title"],
-                "일정": f"{row['checkin_date'][5:]}~{row['checkout_date'][5:]} ({nights_val}박)" if row else "-",
-                "확정가": fmt_dual(price_val) if price_val else "-",
-                "평점": p["rating_summary"].split("·")[0].strip(),
-                "엘리베이터/계단": p["elevator_stairs"].split("(")[0].strip(),
-                "핵심 허브 동선": f"{p['routes'][0]['from_name'].split('(')[0].strip()} {p['routes'][0]['duration']} ({p['routes'][0]['distance']})",
-            }
+    nav_l, nav_r = st.columns([4, 1])
+    with nav_l:
+        st.title("🗺️ 도시별 확정 숙소 · 위치 및 동선 가이드")
+        rate_label = "실시간 환율" if rate_is_live else "기준 환율"
+        st.caption(
+            f"2027.09.22 ~ 10.02 (10박 11일 · 로마 → 소렌토 → 아말피 → 로마 귀국) | "
+            f"💶 {rate_label}: €1 = ₩{eur_krw_rate:,.1f} ({rate_as_of})"
         )
-    st.dataframe(pd.DataFrame(summary_rows), width="stretch", hide_index=True)
+    with nav_r:
+        st.write("")
+        if st.button("← 메인 트래커로 돌아가기", width="stretch"):
+            st.session_state["active_page"] = "main"
+            try:
+                st.query_params.pop("page", None)
+            except Exception:
+                pass
+            st.rerun()
 
-    # Also show any additional confirmed accommodations from Google Sheets not yet in STAY_PROFILES
-    matched_ids = {match_db_row(p)["id"] for p in STAY_PROFILES if match_db_row(p)}
-    extra_confirmed = [r for r in confirmed_db_rows if r["id"] not in matched_ids]
-    if extra_confirmed:
-        st.subheader("➕ 시트에 추가된 신규 확정 숙소")
-        st.dataframe(
-            pd.DataFrame(
-                [
-                    {
-                        "도시": r["city"],
-                        "숙소명": r["name"],
-                        "플랫폼": r["platform"],
-                        "일정": f"{r['checkin_date']} ~ {r['checkout_date']} ({r['nights']}박)",
-                        "확정가": fmt_dual(r["baseline_price_krw"]),
-                        "무료취소 마감": r["free_cancel_deadline"] or "-",
-                        "메모": r["notes"],
-                    }
-                    for r in extra_confirmed
-                ]
-            ),
-            width="stretch",
-            hide_index=True,
+    st.subheader("🧭 10박 11일 전체 숙박 한눈에 보기")
+    ov1, ov2, ov3, ov4 = st.columns(4)
+    with ov1:
+        st.info(
+            "**① 로마 입국 (9/22~23 · 1박)**\n\n"
+            "⏳ **호텔 선정·모니터링 중**\n\n"
+            "테르미니 북서/정문 안전 구역 4곳 추적\n"
+            "(iQ · The Hive · UNA Decò · Artemide)"
+        )
+    with ov2:
+        st.success(
+            "**② 소렌토 (9/23~26 · 3박)**\n\n"
+            "✅ **Sorrento Time Guest House**\n\n"
+            "★4.98(351건) · 3층 엘리베이터 · 타소 광장 4분\n"
+            "확정가 €719 (+도시세 €24)"
+        )
+    with ov3:
+        st.warning(
+            "**③ 아말피 (9/26~29 · 3박)**\n\n"
+            "⚖️ **2곳 중복 확정 (최종 택1)**\n\n"
+            "A. D'Amalfi (₩83.8만 · 조식·엘리베이터·14㎡)\n"
+            "B. Casa Palladino (€630 · 70㎡·세탁기·26계단)"
+        )
+    with ov4:
+        st.success(
+            "**④ 로마 복귀 (9/29~10/2 · 3박)**\n\n"
+            "✅ **도심 속 아늑한 헤이븐**\n\n"
+            "Via dei Mille 41 · 테르미니 북동 도보 3~4분\n"
+            "확정가 €500 (약 ₩71.7만)"
         )
 
+    st.divider()
 
-def render_city_tab(city_name: str) -> None:
-    hub_info = CITY_HUBS[city_name]
-    city_profiles = [p for p in STAY_PROFILES if p["city"] == city_name]
+    tab_all, tab_rome, tab_sorrento, tab_amalfi = st.tabs(
+        ["🌍 전체 여정 지도 & 요약표", "🏛️ 로마 (입국 1박 + 복귀 3박)", "🍋 소렌토 (3박 확정)", "🌊 아말피 (3박 택1 확정)"]
+    )
 
-    st.subheader(f"📍 {city_name} 숙소 위치 & 교통 허브 동선 지도")
-    st.caption(hub_info["subtitle"])
-    st.info(hub_info["transit_summary"])
-
-    markers: list[dict[str, Any]] = []
-    lines: list[dict[str, Any]] = []
-
-    for h in hub_info["hubs"]:
-        markers.append(
+    with tab_all:
+        st.subheader("🗺️ 이탈리아 전체 확정 숙소 이동 동선 지도")
+        overview_markers = [
             {
-                "lat": h["lat"],
-                "lng": h["lng"],
-                "kind": h["kind"],
-                "short_label": h["name"].split("(")[0].strip(),
-                "popup": f"<b>{html.escape(h['name'])}</b><br/>{html.escape(h['role'])}",
-                "label_dir": "bottom",
-            }
+                "lat": 41.9029,
+                "lng": 12.5048,
+                "kind": "confirmed",
+                "short_label": "①④ 로마: 도심 속 아늑한 헤이븐 (9/29~10/2)",
+                "popup": "<b>로마 복귀 3박 (확정)</b><br/>도심 속 아늑한 헤이븐 · 테르미니 도보 3~4분<br/>€500 (약 ₩716,500)",
+            },
+            {
+                "lat": 40.6257,
+                "lng": 14.3719,
+                "kind": "confirmed",
+                "short_label": "② 소렌토: Sorrento Time (9/23~26)",
+                "popup": "<b>소렌토 3박 (확정)</b><br/>Sorrento Time Guest House · ★4.98(351건)<br/>€719 (+도시세 €24) · 엘리베이터",
+            },
+            {
+                "lat": 40.6347,
+                "lng": 14.6024,
+                "kind": "duplicate",
+                "short_label": "③ 아말피: D'Amalfi / Casa Palladino (9/26~29)",
+                "popup": "<b>아말피 3박 (중복 확정 택1)</b><br/>A: D'Amalfi Hospitality (₩837,831 · 엘리베이터·조식)<br/>B: Casa Palladino (€630 · 70㎡·세탁기)",
+            },
+        ]
+        overview_lines = [
+            {
+                "from": [41.9029, 12.5048],
+                "to": [40.6257, 14.3719],
+                "color": "#2563eb",
+                "label": "9/23 고속열차+사철 (약 2.5시간)",
+            },
+            {
+                "from": [40.6257, 14.3719],
+                "to": [40.6347, 14.6024],
+                "color": "#059669",
+                "label": "9/26 페리 (약 1시간 10분)",
+            },
+        ]
+        components.html(
+            _build_leaflet_html([41.25, 13.55], 7, overview_markers, overview_lines, height_px=420),
+            height=430,
         )
 
-    for p in city_profiles:
-        db_row = match_db_row(p)
-        price_str = fmt_dual(db_row["baseline_price_krw"]) if db_row else ""
-        markers.append(
-            {
-                "lat": p["lat"],
-                "lng": p["lng"],
-                "kind": p["marker_kind"],
-                "short_label": p["title"].split("(")[0].strip(),
-                "popup": (
-                    f"<b>{html.escape(p['title'])}</b><br/>"
-                    f"{html.escape(p['badge'])}<br/>"
-                    f"{html.escape(price_str)}<br/>"
-                    f"{html.escape(p['rating_summary'])}"
+        st.subheader("📋 확정 숙소 핵심 스펙 한눈에 비교")
+        summary_rows = []
+        for p in STAY_PROFILES:
+            row = _match_db_row(p, confirmed_db_rows)
+            price_val = int(row["baseline_price_krw"]) if row else 0
+            nights_val = int(row["nights"]) if row else 3
+            summary_rows.append(
+                {
+                    "도시": p["city"],
+                    "구분": p["badge"],
+                    "숙소명": p["title"],
+                    "일정": f"{row['checkin_date'][5:]}~{row['checkout_date'][5:]} ({nights_val}박)" if row else "-",
+                    "확정가": _fmt_dual(price_val, eur_krw_rate) if price_val else "-",
+                    "평점": p["rating_summary"].split("·")[0].strip(),
+                    "엘리베이터/계단": p["elevator_stairs"].split("(")[0].strip(),
+                    "핵심 허브 동선": f"{p['routes'][0]['from_name'].split('(')[0].strip()} {p['routes'][0]['duration']} ({p['routes'][0]['distance']})",
+                }
+            )
+        st.dataframe(pd.DataFrame(summary_rows), width="stretch", hide_index=True)
+
+        matched_ids = {_match_db_row(p, confirmed_db_rows)["id"] for p in STAY_PROFILES if _match_db_row(p, confirmed_db_rows)}
+        extra_confirmed = [r for r in confirmed_db_rows if r["id"] not in matched_ids]
+        if extra_confirmed:
+            st.subheader("➕ 시트에 추가된 신규 확정 숙소")
+            st.dataframe(
+                pd.DataFrame(
+                    [
+                        {
+                            "도시": r["city"],
+                            "숙소명": r["name"],
+                            "플랫폼": r["platform"],
+                            "일정": f"{r['checkin_date']} ~ {r['checkout_date']} ({r['nights']}박)",
+                            "확정가": _fmt_dual(r["baseline_price_krw"], eur_krw_rate),
+                            "무료취소 마감": r["free_cancel_deadline"] or "-",
+                            "메모": r["notes"],
+                        }
+                        for r in extra_confirmed
+                    ]
                 ),
-                "label_dir": "top",
-            }
-        )
-        # Draw walking line from primary transit hub to accommodation
-        primary_rt = p["routes"][0]
-        lines.append(
-            {
-                "from": [primary_rt["from_lat"], primary_rt["from_lng"]],
-                "to": [p["lat"], p["lng"]],
-                "color": "#059669" if p["marker_kind"] == "confirmed" else "#d97706",
-                "label": f"{primary_rt['duration']} ({primary_rt['distance']})",
-            }
-        )
-
-    components.html(
-        build_leaflet_html(hub_info["center"], hub_info["zoom"], markers, lines, height_px=380),
-        height=390,
-    )
-
-    if city_name == "로마":
-        with st.container(border=True):
-            st.markdown("#### ⏳ 입국 첫날 1박 (2027-09-22 ~ 09-23) — 치안 최우선 호텔 선정 중")
-            st.markdown(
-                "- **일정 특성**: 9/22 밤 19:30 로마 FCO 도착 → 야간 체크인 → 다음날 오전 짐 보관 후 나폴리행 고속열차 탑승\n"
-                "- **선정 기준**: 테르미니 북서/정문 안전 구역 · 24시간 프런트 · 무료 짐보관 · 엘리베이터 · Booking 평점 9.0+\n"
-                "- **현재 자동 모니터링 4곳**: `iQ Hotel Roma` (★9.4+, €349→목표 €260) · "
-                "`The Hive Hotel` (21㎡+, €311→목표 €240) · `UNA Hotels Decò Roma` (정문 2분, €304→목표 €230) · "
-                "`Hotel Artemide` (★9.4+, 2027년 9월 오픈 대기)"
+                width="stretch",
+                hide_index=True,
             )
 
-    if city_name == "아말피":
-        st.subheader("⚖️ 아말피 확정 숙소 2곳 핵심 비교 (무료취소 마감 전 택1)")
-        comp_df = pd.DataFrame(
-            [
-                {"비교 항목": "총액 (3박 · 도시세 포함)", "후보 A: D'Amalfi Hospitality (호텔)": "약 ₩837,831 (약 €585)", "후보 B: Casa Palladino (에어비앤비)": "약 ₩928,000 (€630 + 도시세 €18)"},
-                {"비교 항목": "객실 크기 / 구성", "후보 A: D'Amalfi Hospitality (호텔)": "14㎡ 이코노미 더블룸 (협소)", "후보 B: Casa Palladino (에어비앤비)": "70㎡ 집 전체 (침실1 + 독립 거실 + 주방)"},
-                {"비교 항목": "엘리베이터 / 계단", "후보 A: D'Amalfi Hospitality (호텔)": "3층 전 층 엘리베이터 완비", "후보 B: Casa Palladino (에어비앤비)": "엘리베이터 없음 (계단 26개)"},
-                {"비교 항목": "조식 / 세탁", "후보 A: D'Amalfi Hospitality (호텔)": "무료 조식 포함 / 세탁기 없음", "후보 B: Casa Palladino (에어비앤비)": "조식 미포함 / 세탁기·건조기 완비"},
-                {"비교 항목": "두오모·항구 동선", "후보 A: D'Amalfi Hospitality (호텔)": "두오모 1분(30m) · 항구 2~3분 평지", "후보 B: Casa Palladino (에어비앤비)": "두오모 2분(163m) · 항구 4~5분(+26계단)"},
-                {"비교 항목": "무료취소 마감", "후보 A: D'Amalfi Hospitality (호텔)": "2027-09-19 10:00 (현지)", "후보 B: Casa Palladino (에어비앤비)": "2027-09-21 15:00 (현지)"},
-            ]
+    def _render_city_tab(city_name: str) -> None:
+        hub_info = CITY_HUBS[city_name]
+        city_profiles = [p for p in STAY_PROFILES if p["city"] == city_name]
+
+        st.subheader(f"📍 {city_name} 숙소 위치 & 교통 허브 동선 지도")
+        st.caption(hub_info["subtitle"])
+        st.info(hub_info["transit_summary"])
+
+        markers: list[dict[str, Any]] = []
+        lines: list[dict[str, Any]] = []
+
+        for h in hub_info["hubs"]:
+            markers.append(
+                {
+                    "lat": h["lat"],
+                    "lng": h["lng"],
+                    "kind": h["kind"],
+                    "short_label": h["name"].split("(")[0].strip(),
+                    "popup": f"<b>{html.escape(h['name'])}</b><br/>{html.escape(h['role'])}",
+                    "label_dir": "bottom",
+                }
+            )
+
+        for p in city_profiles:
+            db_row = _match_db_row(p, confirmed_db_rows)
+            price_str = _fmt_dual(db_row["baseline_price_krw"], eur_krw_rate) if db_row else ""
+            markers.append(
+                {
+                    "lat": p["lat"],
+                    "lng": p["lng"],
+                    "kind": p["marker_kind"],
+                    "short_label": p["title"].split("(")[0].strip(),
+                    "popup": (
+                        f"<b>{html.escape(p['title'])}</b><br/>"
+                        f"{html.escape(p['badge'])}<br/>"
+                        f"{html.escape(price_str)}<br/>"
+                        f"{html.escape(p['rating_summary'])}"
+                    ),
+                    "label_dir": "top",
+                }
+            )
+            primary_rt = p["routes"][0]
+            lines.append(
+                {
+                    "from": [primary_rt["from_lat"], primary_rt["from_lng"]],
+                    "to": [p["lat"], p["lng"]],
+                    "color": "#059669" if p["marker_kind"] == "confirmed" else "#d97706",
+                    "label": f"{primary_rt['duration']} ({primary_rt['distance']})",
+                }
+            )
+
+        components.html(
+            _build_leaflet_html(hub_info["center"], hub_info["zoom"], markers, lines, height_px=380),
+            height=390,
         )
-        st.dataframe(comp_df, width="stretch", hide_index=True)
 
-    st.subheader(f"🏠 {city_name} 확정 숙소 상세 정보")
-    for p in city_profiles:
-        render_stay_card(p, match_db_row(p))
+        if city_name == "로마":
+            with st.container(border=True):
+                st.markdown("#### ⏳ 입국 첫날 1박 (2027-09-22 ~ 09-23) — 치안 최우선 호텔 선정 중")
+                st.markdown(
+                    "- **일정 특성**: 9/22 밤 19:30 로마 FCO 도착 → 야간 체크인 → 다음날 오전 짐 보관 후 나폴리행 고속열차 탑승\n"
+                    "- **선정 기준**: 테르미니 북서/정문 안전 구역 · 24시간 프런트 · 무료 짐보관 · 엘리베이터 · Booking 평점 9.0+\n"
+                    "- **현재 자동 모니터링 4곳**: `iQ Hotel Roma` (★9.4+, €349→목표 €260) · "
+                    "`The Hive Hotel` (21㎡+, €311→목표 €240) · `UNA Hotels Decò Roma` (정문 2분, €304→목표 €230) · "
+                    "`Hotel Artemide` (★9.4+, 2027년 9월 오픈 대기)"
+                )
 
+        if city_name == "아말피":
+            st.subheader("⚖️ 아말피 확정 숙소 2곳 핵심 비교 (무료취소 마감 전 택1)")
+            comp_df = pd.DataFrame(
+                [
+                    {"비교 항목": "총액 (3박 · 도시세 포함)", "후보 A: D'Amalfi Hospitality (호텔)": "약 ₩837,831 (약 €585)", "후보 B: Casa Palladino (에어비앤비)": "약 ₩928,000 (€630 + 도시세 €18)"},
+                    {"비교 항목": "객실 크기 / 구성", "후보 A: D'Amalfi Hospitality (호텔)": "14㎡ 이코노미 더블룸 (협소)", "후보 B: Casa Palladino (에어비앤비)": "70㎡ 집 전체 (침실1 + 독립 거실 + 주방)"},
+                    {"비교 항목": "엘리베이터 / 계단", "후보 A: D'Amalfi Hospitality (호텔)": "3층 전 층 엘리베이터 완비", "후보 B: Casa Palladino (에어비앤비)": "엘리베이터 없음 (계단 26개)"},
+                    {"비교 항목": "조식 / 세탁", "후보 A: D'Amalfi Hospitality (호텔)": "무료 조식 포함 / 세탁기 없음", "후보 B: Casa Palladino (에어비앤비)": "조식 미포함 / 세탁기·건조기 완비"},
+                    {"비교 항목": "두오모·항구 동선", "후보 A: D'Amalfi Hospitality (호텔)": "두오모 1분(30m) · 항구 2~3분 평지", "후보 B: Casa Palladino (에어비앤비)": "두오모 2분(163m) · 항구 4~5분(+26계단)"},
+                    {"비교 항목": "무료취소 마감", "후보 A: D'Amalfi Hospitality (호텔)": "2027-09-19 10:00 (현지)", "후보 B: Casa Palladino (에어비앤비)": "2027-09-21 15:00 (현지)"},
+                ]
+            )
+            st.dataframe(comp_df, width="stretch", hide_index=True)
 
-with tab_rome:
-    render_city_tab("로마")
+        st.subheader(f"🏠 {city_name} 확정 숙소 상세 정보")
+        for p in city_profiles:
+            _render_stay_card(p, _match_db_row(p, confirmed_db_rows), eur_krw_rate)
 
-with tab_sorrento:
-    render_city_tab("소렌토")
+    with tab_rome:
+        _render_city_tab("로마")
 
-with tab_amalfi:
-    render_city_tab("아말피")
+    with tab_sorrento:
+        _render_city_tab("소렌토")
+
+    with tab_amalfi:
+        _render_city_tab("아말피")
