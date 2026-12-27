@@ -1,0 +1,757 @@
+"""2027 남부 이탈리아(로마·소렌토·아말피) 여행 통합 트래커 대시보드."""
+
+from __future__ import annotations
+
+from datetime import date
+
+import pandas as pd
+import plotly.express as px
+import plotly.graph_objects as go
+import streamlit as st
+
+import db
+
+TRIP_START_DATE = date(2027, 9, 22)
+TRIP_END_DATE = date(2027, 10, 2)
+
+st.set_page_config(
+    page_title="2027 남부 이탈리아 여행 통합 트래커",
+    page_icon="🇮🇹",
+    layout="wide",
+)
+
+
+def _get_configured_pin() -> str | None:
+    try:
+        pin = st.secrets.get("APP_PIN")
+        return str(pin).strip() if pin is not None and str(pin).strip() else None
+    except Exception:
+        return None
+
+
+# PIN gate (active whenever APP_PIN is configured in Streamlit Cloud secrets)
+configured_pin = _get_configured_pin()
+if configured_pin:
+    if not st.session_state.get("authenticated", False):
+        st.title("🔒 2027 남부 이탈리아 여행 트래커")
+        st.caption("개인용 대시보드입니다. 접속 비밀번호(PIN)를 입력해 주세요.")
+        with st.form("pin_login_form"):
+            pin_input = st.text_input("접속 비밀번호(PIN)", type="password")
+            if st.form_submit_button("접속", width="stretch"):
+                if pin_input == configured_pin:
+                    st.session_state["authenticated"] = True
+                    st.rerun()
+                else:
+                    st.error("비밀번호가 올바르지 않습니다.")
+        st.stop()
+
+# Initialize DB (Google Sheets on Cloud / SQLite locally) & auto-seed if empty
+db.init_db()
+
+# Subtle styling for alert banners & cards
+st.markdown(
+    """
+    <style>
+    .alert-banner {
+        background: linear-gradient(90deg, #fff1f2 0%, #ffe4e6 100%);
+        border-left: 6px solid #e11d48;
+        padding: 14px 18px;
+        border-radius: 8px;
+        margin-bottom: 14px;
+        color: #881337;
+    }
+    .alert-banner strong {
+        color: #9f1239;
+    }
+    .confirmed-flight-card {
+        background: linear-gradient(90deg, #ecfdf5 0%, #d1fae5 100%);
+        border-left: 6px solid #059669;
+        padding: 16px 20px;
+        border-radius: 8px;
+        margin-bottom: 16px;
+        color: #064e3b;
+    }
+    .policy-badge {
+        display: inline-block;
+        background-color: #f1f5f9;
+        color: #334155;
+        padding: 4px 10px;
+        border-radius: 999px;
+        font-size: 0.85rem;
+        margin-bottom: 10px;
+        border: 1px solid #cbd5e1;
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+
+def fmt_krw(amount: int | float) -> str:
+    return f"₩{int(round(amount)):,}"
+
+
+# ---------------------------------------------------------------------------
+# Load Data for KPIs & Alerts
+# ---------------------------------------------------------------------------
+accommodations = db.fetch_accommodations_with_latest_price()
+itinerary_rows = db.fetch_itinerary()
+
+today = date.today()
+dday_delta = (TRIP_START_DATE - today).days
+dday_text = f"D-{dday_delta}" if dday_delta > 0 else ("D-Day!" if dday_delta == 0 else f"D+{abs(dday_delta)}")
+
+confirmed_acc = [a for a in accommodations if a["status"] == "예약 확정"]
+# 확정 예약 수 = 출국편 항공권(확정 1건) + 확정 숙소 건수
+confirmed_booking_count = 1 + len(confirmed_acc)
+
+drop_alerts_all = [a for a in accommodations if a["is_drop_alert"]]
+amalfi_confirmed_alerts = [a for a in accommodations if a["is_amalfi_confirmed_alert"]]
+
+# ---------------------------------------------------------------------------
+# Header & Top KPI Cards
+# ---------------------------------------------------------------------------
+h_col1, h_col2 = st.columns([5, 1])
+with h_col1:
+    st.title("🇮🇹 2027 남부 이탈리아 여행 통합 트래커")
+    st.caption(
+        f"일정: {TRIP_START_DATE.strftime('%Y.%m.%d')} ~ {TRIP_END_DATE.strftime('%Y.%m.%d')} "
+        f"(로마 · 소렌토 · 아말피) | 저장소: {db.get_backend_name()}"
+    )
+with h_col2:
+    if db.is_cloud_backend():
+        st.write("")
+        if st.button("🔄 시트 새로고침", width="stretch"):
+            st.cache_data.clear()
+            st.rerun()
+
+kpi1, kpi2, kpi3 = st.columns(3)
+with kpi1:
+    st.metric(
+        label="📅 여행 D-Day (출국 9/22)",
+        value=dday_text,
+        delta=f"출발일 {TRIP_START_DATE.isoformat()}",
+        delta_color="off",
+    )
+with kpi2:
+    st.metric(
+        label="✅ 확정 예약 수",
+        value=f"{confirmed_booking_count}건",
+        delta=f"출국 항공권 1건 + 확정 숙소 {len(confirmed_acc)}건",
+        delta_color="off",
+    )
+with kpi3:
+    st.metric(
+        label="🔔 5% 이상 가격 하락 알림",
+        value=f"{len(drop_alerts_all)}건",
+        delta=f"아말피 확정 숙소 알림 {len(amalfi_confirmed_alerts)}건"
+        if amalfi_confirmed_alerts
+        else "아말피 확정 숙소 특이 변동 없음",
+        delta_color="inverse" if amalfi_confirmed_alerts else "off",
+    )
+
+# Prominent highlight alert for confirmed Amalfi accommodation(s) dropping >= 5%
+if amalfi_confirmed_alerts:
+    for item in amalfi_confirmed_alerts:
+        saved = item["baseline_price_krw"] - item["latest_price_krw"]
+        st.markdown(
+            f"""
+            <div class="alert-banner">
+                🚨 <strong>[아말피 확정 숙소 5% 이상 가격 하락 알림]</strong>
+                &nbsp;<strong>{item['name']}</strong> ({item['platform']})<br/>
+                기존 확정가 <strong>{fmt_krw(item['baseline_price_krw'])}</strong> →
+                최근 가격 <strong>{fmt_krw(item['latest_price_krw'])}</strong>
+                (<strong>-{item['drop_pct']:.1f}%</strong>, 약 <strong>{fmt_krw(saved)} 절감</strong> 가능)
+                · 무료취소 마감: {item['free_cancel_deadline'] or '확인 필요'}
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+st.divider()
+
+# ---------------------------------------------------------------------------
+# Main Tabs
+# ---------------------------------------------------------------------------
+tab1, tab2 = st.tabs(["🏨 숙소 모니터링", "✈️ 항공권 & 일정"])
+
+# ===========================================================================
+# TAB 1: 숙소 모니터링
+# ===========================================================================
+with tab1:
+    st.markdown(
+        '<span class="policy-badge">🚫 아고다(Agoda) 제외 정책 적용 중 · 허용 채널: 호텔스닷컴, 부킹닷컴, 익스피디아, 에어비앤비, 공식 홈페이지</span>',
+        unsafe_allow_html=True,
+    )
+
+    # --- Filter Panel ---
+    with st.container(border=True):
+        st.subheader("🔍 숙소 조건 필터")
+        f_col1, f_col2 = st.columns([1, 2])
+        with f_col1:
+            selected_city = st.radio(
+                "도시 선택",
+                options=["전체", *db.ALLOWED_CITIES],
+                horizontal=True,
+            )
+        with f_col2:
+            st.markdown("**기본 숙소 조건**")
+            c1, c2, c3, c4 = st.columns(4)
+            f_free_cancel = c1.checkbox("무료 취소", value=False)
+            f_breakfast = c2.checkbox("조식 포함", value=False)
+            f_non_smoking = c3.checkbox("금연", value=False)
+            f_no_pets = c4.checkbox("반려동물 불가", value=False)
+
+        st.markdown("**에어비앤비 후보 평가 기준 필터**")
+        a1, a2, a3, a4, a5 = st.columns(5)
+        f_only_airbnb = a1.checkbox("에어비앤비만 보기", value=False)
+        f_abnb_entire = a2.checkbox("단독 공간·욕실 단독", value=False)
+        f_abnb_cancel = a3.checkbox("무료 취소(에어비앤비)", value=False)
+        f_abnb_fav = a4.checkbox("게스트 선호", value=False)
+        f_abnb_hub = a5.checkbox("교통 허브/관광지 인접", value=False)
+
+    # Apply filters
+    filtered_acc = []
+    for a in accommodations:
+        if selected_city != "전체" and a["city"] != selected_city:
+            continue
+        if f_free_cancel and not a["free_cancellation"]:
+            continue
+        if f_breakfast and not a["breakfast_included"]:
+            continue
+        if f_non_smoking and not a["non_smoking"]:
+            continue
+        if f_no_pets and not a["no_pets"]:
+            continue
+        if f_only_airbnb and not a["is_airbnb"]:
+            continue
+        if f_abnb_entire and not a["abnb_entire_private_bath"]:
+            continue
+        if f_abnb_cancel and not a["abnb_free_cancel"]:
+            continue
+        if f_abnb_fav and not a["abnb_guest_favorite"]:
+            continue
+        if f_abnb_hub and not a["abnb_near_hub"]:
+            continue
+        filtered_acc.append(a)
+
+    # --- Price Trend Line Chart (Plotly) ---
+    st.subheader("📈 도시별 숙소 가격 변동 추이")
+    chart_city = st.segmented_control(
+        "차트 도시 보기",
+        options=["전체", *db.ALLOWED_CITIES],
+        default=selected_city,
+        key="chart_city_selector",
+    )
+    chart_city = chart_city or "전체"
+
+    history_rows = db.fetch_price_history(city=chart_city)
+    filtered_ids = {a["id"] for a in filtered_acc}
+    # If user applied condition filters, keep matching accommodations; otherwise show city selection
+    any_condition_filter = any(
+        [
+            f_free_cancel,
+            f_breakfast,
+            f_non_smoking,
+            f_no_pets,
+            f_only_airbnb,
+            f_abnb_entire,
+            f_abnb_cancel,
+            f_abnb_fav,
+            f_abnb_hub,
+        ]
+    )
+    if any_condition_filter:
+        history_rows = [r for r in history_rows if r["accommodation_id"] in filtered_ids]
+
+    if history_rows:
+        df_hist = pd.DataFrame(history_rows)
+        df_hist["label"] = df_hist["city"] + " | " + df_hist["name"] + " (" + df_hist["status"] + ")"
+        fig = px.line(
+            df_hist,
+            x="recorded_date",
+            y="price_krw",
+            color="label",
+            markers=True,
+            hover_data={
+                "platform": True,
+                "baseline_price_krw": ":,.0f",
+                "price_krw": ":,.0f",
+                "note": True,
+                "label": False,
+            },
+            labels={
+                "recorded_date": "기록일",
+                "price_krw": "가격 (KRW)",
+                "label": "숙소",
+                "platform": "플랫폼",
+                "baseline_price_krw": "기준/예약가",
+                "note": "메모",
+            },
+        )
+        # Add 5% drop threshold reference lines for confirmed Amalfi accommodations when visible
+        for a in accommodations:
+            if a["city"] == "아말피" and a["status"] == "예약 확정":
+                if chart_city in ("전체", "아말피") and (
+                    not any_condition_filter or a["id"] in filtered_ids
+                ):
+                    target_5pct = int(a["baseline_price_krw"] * 0.95)
+                    fig.add_hline(
+                        y=target_5pct,
+                        line_dash="dot",
+                        line_color="#e11d48",
+                        annotation_text=f"{a['name']} 5%↓ 기준 ({fmt_krw(target_5pct)})",
+                        annotation_position="bottom right",
+                        annotation_font_color="#be123c",
+                    )
+
+        fig.update_layout(
+            height=410,
+            yaxis_tickformat=",",
+            legend_title_text="숙소 목록",
+            hovermode="x unified",
+            margin=dict(l=20, r=20, t=30, b=20),
+        )
+        st.plotly_chart(fig, width="stretch")
+    else:
+        st.info("선택한 필터 조건에 해당하는 가격 추이 데이터가 없습니다.")
+
+    # --- Accommodations Table ---
+    st.subheader(f"📋 모니터링 숙소 목록 ({len(filtered_acc)}건)")
+    if filtered_acc:
+        table_rows = []
+        for a in filtered_acc:
+            conds = []
+            if a["free_cancellation"]:
+                conds.append("무료취소")
+            if a["breakfast_included"]:
+                conds.append("조식")
+            if a["non_smoking"]:
+                conds.append("금연")
+            if a["no_pets"]:
+                conds.append("반려동물X")
+
+            if a["is_airbnb"]:
+                abnb_score = (
+                    a["abnb_entire_private_bath"]
+                    + a["abnb_free_cancel"]
+                    + a["abnb_guest_favorite"]
+                    + a["abnb_near_hub"]
+                )
+                abnb_text = f"{abnb_score}/4 충족"
+            else:
+                abnb_text = "-"
+
+            if a["is_amalfi_confirmed_alert"]:
+                alert_badge = "🚨 아말피 5%↓"
+            elif a["is_drop_alert"]:
+                alert_badge = "🔔 5%↓ 하락"
+            else:
+                alert_badge = "-"
+
+            table_rows.append(
+                {
+                    "도시": a["city"],
+                    "상태": f"✅ {a['status']}" if a["status"] == "예약 확정" else a["status"],
+                    "숙소명": a["name"],
+                    "플랫폼": a["platform"],
+                    "일정": f"{a['checkin_date'][5:]}~{a['checkout_date'][5:]} ({a['nights']}박)",
+                    "기준/예약가": fmt_krw(a["baseline_price_krw"]),
+                    "최근 가격": fmt_krw(a["latest_price_krw"]),
+                    "변동률": f"{-a['drop_pct']:+.1f}%",
+                    "알림": alert_badge,
+                    "조건": " · ".join(conds),
+                    "에어비앤비 평가": abnb_text,
+                    "무료취소 마감": a["free_cancel_deadline"] or "-",
+                }
+            )
+        st.dataframe(pd.DataFrame(table_rows), width="stretch", hide_index=True)
+    else:
+        st.warning("현재 필터 조건을 만족하는 숙소가 없습니다. 필터를 완화해 보세요.")
+
+    # --- Price Input / Edit & New Accommodation Forms ---
+    st.subheader("✏️ 가격 입력 · 숙소 조건 수정 및 신규 등록")
+    form_tab1, form_tab2 = st.tabs(["가격 기록 추가 / 조건 수정", "신규 숙소 등록"])
+
+    with form_tab1:
+        if accommodations:
+            acc_map = {f"[{a['city']}] {a['name']} ({a['platform']})": a for a in accommodations}
+            selected_label = st.selectbox("대상 숙소 선택", list(acc_map.keys()))
+            target = acc_map[selected_label]
+
+            col_left, col_right = st.columns(2)
+
+            # Left: Add new price record
+            with col_left:
+                with st.form("add_price_form"):
+                    st.markdown("**1) 새 관측 가격 기록 추가**")
+                    rec_date = st.date_input("기록일", value=today)
+                    new_price = st.number_input(
+                        "관측 가격 (KRW)",
+                        min_value=10000,
+                        max_value=20000000,
+                        value=int(target["latest_price_krw"]),
+                        step=5000,
+                    )
+                    price_note = st.text_input("메모", placeholder="예: 회원가 특가 / 환율 반영")
+                    submitted_price = st.form_submit_button("💾 가격 기록 저장", width="stretch")
+                    if submitted_price:
+                        db.add_price_record(
+                            target["id"],
+                            rec_date.isoformat(),
+                            int(new_price),
+                            price_note,
+                        )
+                        st.success("새 가격 기록이 저장되었습니다.")
+                        st.rerun()
+
+            # Right: Update accommodation metadata, conditions & Airbnb checklist
+            with col_right:
+                with st.form("edit_acc_form"):
+                    st.markdown("**2) 예약 상태 · 조건 · 에어비앤비 평가 수정**")
+                    e_status = st.selectbox(
+                        "예약 상태",
+                        options=["예약 확정", "모니터링"],
+                        index=0 if target["status"] == "예약 확정" else 1,
+                    )
+                    e_baseline = st.number_input(
+                        "기준/예약 확정가 (KRW)",
+                        min_value=10000,
+                        max_value=20000000,
+                        value=int(target["baseline_price_krw"]),
+                        step=5000,
+                    )
+                    ec1, ec2 = st.columns(2)
+                    e_free_cancel = ec1.checkbox("무료 취소", value=bool(target["free_cancellation"]))
+                    e_breakfast = ec2.checkbox("조식 포함", value=bool(target["breakfast_included"]))
+                    e_non_smoking = ec1.checkbox("금연", value=bool(target["non_smoking"]))
+                    e_no_pets = ec2.checkbox("반려동물 불가", value=bool(target["no_pets"]))
+
+                    st.caption("에어비앤비 후보 평가 기준 (에어비앤비 숙소용)")
+                    ea1, ea2 = st.columns(2)
+                    e_abnb_entire = ea1.checkbox(
+                        "단독 공간·욕실 단독", value=bool(target["abnb_entire_private_bath"])
+                    )
+                    e_abnb_cancel = ea2.checkbox(
+                        "무료 취소(에어비앤비)", value=bool(target["abnb_free_cancel"])
+                    )
+                    e_abnb_fav = ea1.checkbox(
+                        "게스트 선호", value=bool(target["abnb_guest_favorite"])
+                    )
+                    e_abnb_hub = ea2.checkbox(
+                        "교통 허브/관광지 인접", value=bool(target["abnb_near_hub"])
+                    )
+
+                    e_ref = st.text_input("예약 번호", value=target["booking_ref"] or "")
+                    e_deadline = st.text_input(
+                        "무료 취소 마감일", value=target["free_cancel_deadline"] or ""
+                    )
+                    e_notes = st.text_area("비고", value=target["notes"] or "", height=70)
+
+                    submitted_edit = st.form_submit_button("✅ 숙소 정보 업데이트", width="stretch")
+                    if submitted_edit:
+                        db.update_accommodation(
+                            target["id"],
+                            status=e_status,
+                            baseline_price_krw=int(e_baseline),
+                            free_cancellation=e_free_cancel,
+                            breakfast_included=e_breakfast,
+                            non_smoking=e_non_smoking,
+                            no_pets=e_no_pets,
+                            abnb_entire_private_bath=e_abnb_entire,
+                            abnb_free_cancel=e_abnb_cancel,
+                            abnb_guest_favorite=e_abnb_fav,
+                            abnb_near_hub=e_abnb_hub,
+                            booking_ref=e_ref,
+                            free_cancel_deadline=e_deadline,
+                            notes=e_notes,
+                        )
+                        st.success("숙소 정보가 업데이트되었습니다.")
+                        st.rerun()
+
+    with form_tab2:
+        with st.form("new_acc_form"):
+            st.markdown("**신규 모니터링 숙소 등록 (아고다 제외)**")
+            n1, n2, n3 = st.columns(3)
+            n_city = n1.selectbox("도시", options=list(db.ALLOWED_CITIES))
+            n_platform = n2.selectbox("플랫폼 (아고다 제외)", options=list(db.ALLOWED_PLATFORMS))
+            n_status = n3.selectbox("상태", options=["모니터링", "예약 확정"])
+
+            n_name = st.text_input("숙소명", placeholder="예: Grand Hotel Excelsior Vittoria")
+            d1, d2, d3 = st.columns(3)
+            n_checkin = d1.date_input("체크인", value=date(2027, 9, 26))
+            n_checkout = d2.date_input("체크아웃", value=date(2027, 9, 29))
+            n_price = d3.number_input("초기 기준가 (KRW)", min_value=10000, max_value=20000000, value=850000, step=10000)
+
+            st.markdown("**기본 조건**")
+            nc1, nc2, nc3, nc4 = st.columns(4)
+            n_free_cancel = nc1.checkbox("무료 취소", value=True)
+            n_breakfast = nc2.checkbox("조식 포함", value=True)
+            n_non_smoking = nc3.checkbox("금연", value=True)
+            n_no_pets = nc4.checkbox("반려동물 불가", value=True)
+
+            st.markdown("**에어비앤비 후보 평가 기준 (플랫폼이 에어비앤비일 때 적용)**")
+            na1, na2, na3, na4 = st.columns(4)
+            n_abnb_entire = na1.checkbox("단독 공간·욕실 단독", value=True)
+            n_abnb_cancel = na2.checkbox("무료 취소(에어비앤비)", value=True)
+            n_abnb_fav = na3.checkbox("게스트 선호", value=True)
+            n_abnb_hub = na4.checkbox("교통 허브/관광지 인접", value=True)
+
+            m1, m2 = st.columns(2)
+            n_ref = m1.text_input("예약 번호 (선택)")
+            n_deadline = m2.text_input("무료 취소 마감일 (선택)", placeholder="예: 2027-09-19 10:00")
+            n_notes = st.text_input("메모 (선택)")
+
+            submitted_new = st.form_submit_button("➕ 숙소 등록", width="stretch")
+            if submitted_new:
+                if not n_name.strip():
+                    st.error("숙소명을 입력해 주세요.")
+                elif n_checkout <= n_checkin:
+                    st.error("체크아웃 날짜는 체크인 날짜보다 이후여야 합니다.")
+                else:
+                    try:
+                        db.add_accommodation(
+                            city=n_city,
+                            name=n_name,
+                            platform=n_platform,
+                            status=n_status,
+                            checkin_date=n_checkin.isoformat(),
+                            checkout_date=n_checkout.isoformat(),
+                            nights=(n_checkout - n_checkin).days,
+                            baseline_price_krw=int(n_price),
+                            recorded_date=today.isoformat(),
+                            free_cancellation=n_free_cancel,
+                            breakfast_included=n_breakfast,
+                            non_smoking=n_non_smoking,
+                            no_pets=n_no_pets,
+                            abnb_entire_private_bath=n_abnb_entire,
+                            abnb_free_cancel=n_abnb_cancel,
+                            abnb_guest_favorite=n_abnb_fav,
+                            abnb_near_hub=n_abnb_hub,
+                            booking_ref=n_ref,
+                            free_cancel_deadline=n_deadline,
+                            notes=n_notes,
+                        )
+                        st.success(f"'{n_name}' 숙소가 등록되었습니다.")
+                        st.rerun()
+                    except ValueError as exc:
+                        st.error(str(exc))
+
+# ===========================================================================
+# TAB 2: 항공권 & 일정
+# ===========================================================================
+with tab2:
+    # --- Outbound Confirmed Flight Card ---
+    st.subheader("🛫 출국편 항공권 (확정)")
+    st.markdown(
+        """
+        <div class="confirmed-flight-card">
+            ✅ <strong>[예약 확정] 인천(ICN) → 로마(FCO) · 대한항공 (KE) 마일리지 출국편</strong><br/>
+            • 출발일: <strong>2027-09-22 (수)</strong> (평수기 운항)<br/>
+            • 발권 내역: <strong>2인 이코노미 마일리지 발권 완료</strong> (1인 35,000마일 / 합계 70,000마일 · 비즈니스 승급 목표 125,000마일)
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    # --- Return Flight Monitoring ---
+    st.subheader("🛬 귀국편 항공권 가격 / 마일리지 모니터링")
+    flight_logs = db.fetch_return_flight_logs()
+
+    if flight_logs:
+        df_flights = pd.DataFrame(flight_logs)
+        df_flights["series"] = df_flights["airline"] + " | " + df_flights["route"]
+
+        f_chart = go.Figure()
+        for series_name, grp in df_flights.groupby("series"):
+            f_chart.add_trace(
+                go.Scatter(
+                    x=grp["recorded_date"],
+                    y=grp["price_krw"],
+                    mode="lines+markers",
+                    name=f"{series_name} (현금가)",
+                    hovertemplate=(
+                        "<b>%{fullData.name}</b><br>"
+                        "기록일: %{x}<br>"
+                        "현금가: ₩%{y:,.0f}<br>"
+                        "마일리지: %{customdata[0]:,}마일<br>"
+                        "좌석: %{customdata[1]}<extra></extra>"
+                    ),
+                    customdata=grp[["mileage_required", "seat_status"]].values,
+                )
+            )
+        f_chart.update_layout(
+            height=340,
+            xaxis_title="기록일",
+            yaxis_title="현금 기준 가격 (KRW)",
+            yaxis_tickformat=",",
+            hovermode="x unified",
+            margin=dict(l=20, r=20, t=20, b=20),
+        )
+        st.plotly_chart(f_chart, width="stretch")
+
+        df_f_display = df_flights[
+            [
+                "recorded_date",
+                "airline",
+                "route",
+                "cabin_class",
+                "price_krw",
+                "mileage_required",
+                "seat_status",
+                "note",
+            ]
+        ].copy()
+        df_f_display["price_krw"] = df_f_display["price_krw"].apply(fmt_krw)
+        df_f_display["mileage_required"] = df_f_display["mileage_required"].apply(
+            lambda m: f"{m:,} 마일" if m > 0 else "-"
+        )
+        df_f_display.columns = [
+            "기록일",
+            "항공사",
+            "노선",
+            "좌석/유형",
+            "현금가 (1인)",
+            "필요 마일리지 (1인)",
+            "좌석 현황",
+            "메모",
+        ]
+        st.dataframe(df_f_display.iloc[::-1], width="stretch", hide_index=True)
+
+    with st.expander("➕ 귀국편 모니터링 기록 추가"):
+        with st.form("add_flight_log_form"):
+            fl1, fl2, fl3 = st.columns(3)
+            fl_date = fl1.date_input("기록일", value=today)
+            fl_airline = fl2.text_input("항공사", value="대한항공 (KE)")
+            fl_route = fl3.text_input("노선", value="로마(FCO) → 인천(ICN)")
+
+            fl4, fl5, fl6, fl7 = st.columns(4)
+            fl_cabin = fl4.selectbox("좌석 유형", ["이코노미 (마일리지)", "비즈니스 (마일리지)", "이코노미 (현금)", "비즈니스 (현금)"])
+            fl_price = fl5.number_input("현금가 (KRW, 1인)", min_value=0, max_value=15000000, value=1250000, step=10000)
+            fl_miles = fl6.number_input("필요 마일리지 (1인)", min_value=0, max_value=500000, value=52500, step=500)
+            fl_seat = fl7.selectbox("좌석 현황", ["좌석 2석", "좌석 1석", "좌석 여유", "대기", "매진"])
+
+            fl_note = st.text_input("메모", placeholder="예: 성수기 마일리지 2인 동시 발권 가능 여부")
+            if st.form_submit_button("💾 귀국편 기록 저장", width="stretch"):
+                db.add_return_flight_log(
+                    recorded_date=fl_date.isoformat(),
+                    airline=fl_airline,
+                    route=fl_route,
+                    cabin_class=fl_cabin,
+                    price_krw=int(fl_price),
+                    mileage_required=int(fl_miles),
+                    seat_status=fl_seat,
+                    note=fl_note,
+                )
+                st.success("귀국편 모니터링 기록이 저장되었습니다.")
+                st.rerun()
+
+    st.divider()
+
+    # --- Confirmed Bookings Summary ---
+    st.subheader("✅ 확정 예약 내역 요약")
+    confirmed_summary = [
+        {
+            "구분": "항공권 (출국)",
+            "도시/노선": "인천(ICN) → 로마(FCO)",
+            "항목명": "대한항공 (KE) 마일리지 2인",
+            "일정": "2027-09-22",
+            "금액/마일리지": "70,000 마일 (2인)",
+            "예약번호": "발권 확정",
+            "무료취소 마감": "대한항공 마일리지 규정",
+        }
+    ]
+    for a in confirmed_acc:
+        confirmed_summary.append(
+            {
+                "구분": f"숙소 ({a['platform']})",
+                "도시/노선": a["city"],
+                "항목명": a["name"],
+                "일정": f"{a['checkin_date']} ~ {a['checkout_date']} ({a['nights']}박)",
+                "금액/마일리지": fmt_krw(a["baseline_price_krw"]),
+                "예약번호": a["booking_ref"] or "-",
+                "무료취소 마감": a["free_cancel_deadline"] or "-",
+            }
+        )
+    st.dataframe(pd.DataFrame(confirmed_summary), width="stretch", hide_index=True)
+
+    st.divider()
+
+    # --- Daily Itinerary & Route Timeline ---
+    st.subheader("🗺️ 일자별 동선 타임라인")
+    if itinerary_rows:
+        df_itin = pd.DataFrame(itinerary_rows)
+        df_itin["상태"] = df_itin["confirmed"].apply(lambda c: "✅ 확정" if c else "📝 예정")
+        df_itin_display = df_itin[["trip_date", "day_label", "city", "route_plan", "reservation_info", "상태"]]
+        df_itin_display.columns = ["날짜", "일차", "도시/구간", "주요 동선 및 일정", "예약 / 메모", "상태"]
+        st.dataframe(df_itin_display, width="stretch", hide_index=True)
+
+    with st.expander("➕ 일정 항목 추가"):
+        with st.form("add_itinerary_form"):
+            it1, it2, it3 = st.columns(3)
+            it_date = it1.date_input("날짜", value=date(2027, 9, 24))
+            it_label = it2.text_input("일차", placeholder="예: Day 3 (금)")
+            it_city = it3.text_input("도시/구간", placeholder="예: 소렌토 (카프리)")
+            it_plan = st.text_input("주요 동선 및 계획")
+            it_res = st.text_input("예약 내역 / 메모")
+            it_conf = st.checkbox("확정 여부", value=False)
+            if st.form_submit_button("💾 일정 추가", width="stretch"):
+                if not it_plan.strip():
+                    st.error("주요 동선 및 계획을 입력해 주세요.")
+                else:
+                    db.add_itinerary_item(
+                        trip_date=it_date.isoformat(),
+                        day_label=it_label or it_date.strftime("%m/%d"),
+                        city=it_city or "기타",
+                        route_plan=it_plan,
+                        reservation_info=it_res,
+                        confirmed=it_conf,
+                    )
+                    st.success("일정이 추가되었습니다.")
+                    st.rerun()
+
+    st.divider()
+
+    # --- Dining & Pub Candidates (Sorted by Rating) ---
+    st.subheader("🍝 맛집 · 펍 후보 리스트 (리뷰 평점순)")
+    df_col1, df_col2 = st.columns(2)
+    d_city = df_col1.selectbox("도시 필터", ["전체", *db.ALLOWED_CITIES], key="dining_city")
+    d_cat = df_col2.selectbox("카테고리 필터", ["전체", "식당", "펍", "카페"], key="dining_cat")
+
+    dining_rows = db.fetch_dining_spots(city=d_city, category=d_cat)
+    if dining_rows:
+        df_dining = pd.DataFrame(dining_rows)
+        df_dining["평점"] = df_dining["rating"].apply(lambda r: f"★ {r:.1f}")
+        df_dining["리뷰 수"] = df_dining["review_count"].apply(lambda c: f"{c:,}건")
+        df_d_display = df_dining[["city", "category", "name", "평점", "리뷰 수", "signature_menu", "note"]]
+        df_d_display.columns = ["도시", "구분", "상호명", "리뷰 평점", "리뷰 수", "대표 메뉴", "메모"]
+        st.dataframe(df_d_display, use_container_width=True, hide_index=True)
+    else:
+        st.info("조건에 맞는 맛집/펍 후보가 없습니다.")
+
+    with st.expander("➕ 맛집 · 펍 후보 추가"):
+        with st.form("add_dining_form"):
+            dn1, dn2, dn3 = st.columns(3)
+            dn_city = dn1.selectbox("도시", list(db.ALLOWED_CITIES), key="new_dining_city")
+            dn_cat = dn2.selectbox("구분", ["식당", "펍", "카페"], key="new_dining_cat")
+            dn_name = dn3.text_input("상호명", placeholder="예: Osteria da Fortunata")
+            dn4, dn5, dn6 = st.columns([1, 1, 2])
+            dn_rating = dn4.number_input("리뷰 평점", min_value=1.0, max_value=5.0, value=4.6, step=0.1)
+            dn_reviews = dn5.number_input("리뷰 수", min_value=0, max_value=100000, value=500, step=50)
+            dn_menu = dn6.text_input("대표 메뉴", placeholder="예: 생면 파스타, 티라미수")
+            dn_note = st.text_input("메모 (예약/웨이팅 팁 등)")
+            if st.form_submit_button("💾 맛집·펍 추가", use_container_width=True):
+                if not dn_name.strip():
+                    st.error("상호명을 입력해 주세요.")
+                else:
+                    db.add_dining_spot(
+                        city=dn_city,
+                        name=dn_name,
+                        category=dn_cat,
+                        rating=float(dn_rating),
+                        review_count=int(dn_reviews),
+                        signature_menu=dn_menu,
+                        note=dn_note,
+                    )
+                    st.success(f"'{dn_name}'이(가) 후보 리스트에 추가되었습니다.")
+                    st.rerun()
