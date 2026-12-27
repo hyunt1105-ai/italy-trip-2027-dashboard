@@ -219,6 +219,18 @@ if amalfi_confirmed_alerts:
             unsafe_allow_html=True,
         )
 
+nav_banner_l, nav_banner_r = st.columns([4, 2])
+with nav_banner_l:
+    st.info("🗺️ **동행자 공유용 별도 페이지**: 도시별 확정 숙소 위치 지도 · 평점/후기 · 기차역/항구 동선을 한눈에 확인하세요.")
+with nav_banner_r:
+    st.write("")
+    st.page_link(
+        "pages/1_확정_숙소_가이드.py",
+        label="🏠 도시별 확정 숙소 · 지도·동선 가이드 열기",
+        icon="🗺️",
+        use_container_width=True,
+    )
+
 st.divider()
 
 # ---------------------------------------------------------------------------
