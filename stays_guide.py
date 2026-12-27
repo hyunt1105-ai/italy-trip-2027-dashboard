@@ -419,10 +419,15 @@ def _build_leaflet_html(
   <div id="map"></div>
   <script>
     const map = L.map('map', {{ scrollWheelZoom: false }}).setView({json.dumps(center)}, {zoom});
-    L.tileLayer('https://{{s}}.basemaps.cartocdn.com/rastertiles/voyager/{{z}}/{{x}}/{{y}}{{r}}.png', {{
-      attribution: '&copy; OpenStreetMap &copy; CARTO',
+    const osmLayer = L.tileLayer('https://tile.openstreetmap.org/{{z}}/{{x}}/{{y}}.png', {{
+      attribution: '&copy; OpenStreetMap contributors',
       maxZoom: 19
     }}).addTo(map);
+    const esriLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{{z}}/{{y}}/{{x}}', {{
+      attribution: 'Tiles &copy; Esri',
+      maxZoom: 19
+    }});
+    L.control.layers({{ 'OpenStreetMap': osmLayer, 'Esri Street': esriLayer }}, null, {{ position: 'topright' }}).addTo(map);
 
     const palette = {{
       confirmed: '#059669',
@@ -656,6 +661,7 @@ def render_stays_guide_page(
                 "kind": "confirmed",
                 "short_label": "①④ 로마: 도심 속 아늑한 헤이븐 (9/29~10/2)",
                 "popup": "<b>로마 복귀 3박 (확정)</b><br/>도심 속 아늑한 헤이븐 · 테르미니 도보 3~4분<br/>€500 (약 ₩716,500)",
+                "label_dir": "top",
             },
             {
                 "lat": 40.6257,
@@ -663,6 +669,7 @@ def render_stays_guide_page(
                 "kind": "confirmed",
                 "short_label": "② 소렌토: Sorrento Time (9/23~26)",
                 "popup": "<b>소렌토 3박 (확정)</b><br/>Sorrento Time Guest House · ★4.98(351건)<br/>€719 (+도시세 €24) · 엘리베이터",
+                "label_dir": "left",
             },
             {
                 "lat": 40.6347,
@@ -670,6 +677,7 @@ def render_stays_guide_page(
                 "kind": "duplicate",
                 "short_label": "③ 아말피: D'Amalfi / Casa Palladino (9/26~29)",
                 "popup": "<b>아말피 3박 (중복 확정 택1)</b><br/>A: D'Amalfi Hospitality (₩837,831 · 엘리베이터·조식)<br/>B: Casa Palladino (€630 · 70㎡·세탁기)",
+                "label_dir": "right",
             },
         ]
         overview_lines = [
