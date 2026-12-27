@@ -158,16 +158,30 @@ def _parse_sheet_rows(table_name: str, values: list[list[str]]) -> list[dict[str
     return rows
 
 
+def _read_gsheet_table_uncached(table_name: str) -> list[dict[str, Any]]:
+    ss = _get_spreadsheet()
+    ws = ss.worksheet(table_name)
+    return _parse_sheet_rows(table_name, ws.get_all_values())
+
+
 def _read_gsheet_table(table_name: str) -> list[dict[str, Any]]:
-    import streamlit as st
+    try:
+        import streamlit as st
 
-    @st.cache_data(ttl=60, show_spinner=False)
-    def _cached_read(tbl: str) -> list[dict[str, Any]]:
-        ss = _get_spreadsheet()
-        ws = ss.worksheet(tbl)
-        return _parse_sheet_rows(tbl, ws.get_all_values())
+        return [dict(r) for r in _cached_read_v2(table_name)]
+    except Exception:
+        return _read_gsheet_table_uncached(table_name)
 
-    return [dict(r) for r in _cached_read(table_name)]
+
+try:
+    import streamlit as _st
+
+    @_st.cache_data(ttl=60, show_spinner=False)
+    def _cached_read_v2(table_name: str) -> list[dict[str, Any]]:
+        return _read_gsheet_table_uncached(table_name)
+except Exception:
+    def _cached_read_v2(table_name: str) -> list[dict[str, Any]]:
+        return _read_gsheet_table_uncached(table_name)
 
 
 def _next_id(rows: list[dict[str, Any]]) -> int:
@@ -729,14 +743,32 @@ def update_accommodation(
 def fetch_return_flight_logs(db_path: Path = DB_PATH) -> list[dict[str, Any]]:
     if is_cloud_backend():
         rows = _read_gsheet_table("return_flight_logs")
-        rows.sort(key=lambda r: (r["recorded_date"], int(r["id"])))
-        return rows
+    else:
+        with get_connection(db_path) as conn:
+            rows = [
+                dict(r)
+                for r in conn.execute(
+                    "SELECT * FROM return_flight_logs ORDER BY recorded_date ASC, id ASC"
+                ).fetchall()
+            ]
 
-    with get_connection(db_path) as conn:
-        rows = conn.execute(
-            "SELECT * FROM return_flight_logs ORDER BY recorded_date ASC, id ASC"
-        ).fetchall()
-        return [dict(r) for r in rows]
+    normalized: list[dict[str, Any]] = []
+    for r in rows:
+        item = dict(r)
+        if "tax_surcharge_krw" not in item:
+            item["tax_surcharge_krw"] = int(item.get("price_krw", 0) or 0)
+        else:
+            item["tax_surcharge_krw"] = int(item.get("tax_surcharge_krw", 0) or 0)
+        item["mileage_required"] = int(item.get("mileage_required", 0) or 0)
+        item["airline"] = str(item.get("airline", "") or "")
+        item["route"] = str(item.get("route", "") or "")
+        item["cabin_class"] = str(item.get("cabin_class", "") or "")
+        item["seat_status"] = str(item.get("seat_status", "") or "")
+        item["note"] = str(item.get("note", "") or "")
+        normalized.append(item)
+
+    normalized.sort(key=lambda r: (str(r.get("recorded_date", "")), int(r.get("id", 0) or 0)))
+    return normalized
 
 
 def add_return_flight_log(

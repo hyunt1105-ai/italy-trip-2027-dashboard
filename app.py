@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from datetime import date
+import json
+import urllib.request
 
 import pandas as pd
 import plotly.express as px
@@ -13,6 +15,7 @@ import db
 
 TRIP_START_DATE = date(2027, 9, 22)
 TRIP_END_DATE = date(2027, 10, 2)
+FALLBACK_EUR_KRW = 1433.0
 
 st.set_page_config(
     page_title="2027 남부 이탈리아 여행 통합 트래커",
@@ -45,8 +48,32 @@ if configured_pin:
                     st.error("비밀번호가 올바르지 않습니다.")
         st.stop()
 
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def fetch_eur_krw_rate() -> tuple[float, str, bool]:
+    """Fetch live EUR -> KRW exchange rate with graceful fallback."""
+    endpoints = [
+        ("https://api.frankfurter.app/latest?from=EUR&to=KRW", "frankfurter"),
+        ("https://open.er-api.com/v6/latest/EUR", "open-er-api"),
+    ]
+    for url, kind in endpoints:
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "italy-trip-tracker/1.0"})
+            with urllib.request.urlopen(req, timeout=4) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            rates = data.get("rates", {})
+            krw = rates.get("KRW")
+            if krw and float(krw) > 500:
+                as_of = str(data.get("date") or data.get("time_last_update_utc") or date.today().isoformat())[:16]
+                return round(float(krw), 2), as_of, True
+        except Exception:
+            continue
+    return FALLBACK_EUR_KRW, "오프라인 기본값", False
+
+
 # Initialize DB (Google Sheets on Cloud / SQLite locally) & auto-seed if empty
 db.init_db()
+eur_krw_rate, rate_as_of, rate_is_live = fetch_eur_krw_rate()
 
 # Subtle styling for alert banners & cards
 st.markdown(
@@ -91,6 +118,18 @@ def fmt_krw(amount: int | float) -> str:
     return f"₩{int(round(amount)):,}"
 
 
+def krw_to_eur(amount_krw: int | float) -> float:
+    return float(amount_krw) / eur_krw_rate if eur_krw_rate else 0.0
+
+
+def fmt_eur(amount_krw: int | float) -> str:
+    return f"€{krw_to_eur(amount_krw):,.0f}"
+
+
+def fmt_dual(amount_krw: int | float) -> str:
+    return f"{fmt_krw(amount_krw)} ({fmt_eur(amount_krw)})"
+
+
 # ---------------------------------------------------------------------------
 # Load Data for KPIs & Alerts
 # ---------------------------------------------------------------------------
@@ -118,16 +157,17 @@ total_mileage = sum(int(b["mileage"]) for b in budget_items)
 h_col1, h_col2 = st.columns([5, 1])
 with h_col1:
     st.title("🇮🇹 2027 남부 이탈리아 여행 통합 트래커")
+    rate_label = "실시간 환율" if rate_is_live else "기준 환율"
     st.caption(
         f"일정: {TRIP_START_DATE.strftime('%Y.%m.%d')} ~ {TRIP_END_DATE.strftime('%Y.%m.%d')} "
-        f"(로마 → 소렌토 → 아말피 → 로마 귀국) | 저장소: {db.get_backend_name()}"
+        f"(로마 → 소렌토 → 아말피 → 로마 귀국) | 저장소: {db.get_backend_name()} | "
+        f"💶 {rate_label}: €1 = ₩{eur_krw_rate:,.1f} ({rate_as_of})"
     )
 with h_col2:
-    if db.is_cloud_backend():
-        st.write("")
-        if st.button("🔄 시트 새로고침", width="stretch"):
-            st.cache_data.clear()
-            st.rerun()
+    st.write("")
+    if st.button("🔄 시트·환율 새로고침", width="stretch"):
+        st.cache_data.clear()
+        st.rerun()
 
 kpi1, kpi2, kpi3, kpi4 = st.columns(4)
 with kpi1:
@@ -157,7 +197,7 @@ with kpi4:
     st.metric(
         label="💰 전체 예상 현금 견적",
         value=fmt_krw(total_budget_krw),
-        delta=f"확정 {fmt_krw(confirmed_budget_krw)} · 마일리지 {total_mileage:,}M",
+        delta=f"약 {fmt_eur(total_budget_krw)} · 마일리지 {total_mileage:,}M",
         delta_color="off",
     )
 
@@ -170,9 +210,9 @@ if amalfi_confirmed_alerts:
             <div class="alert-banner">
                 🚨 <strong>[아말피 확정 숙소 5% 이상 가격 하락 알림]</strong>
                 &nbsp;<strong>{item['name']}</strong> ({item['platform']})<br/>
-                기존 확정가 <strong>{fmt_krw(item['baseline_price_krw'])}</strong> →
-                최근 가격 <strong>{fmt_krw(item['latest_price_krw'])}</strong>
-                (<strong>-{item['drop_pct']:.1f}%</strong>, 약 <strong>{fmt_krw(saved)} 절감</strong> 가능)
+                기존 확정가 <strong>{fmt_dual(item['baseline_price_krw'])}</strong> →
+                최근 가격 <strong>{fmt_dual(item['latest_price_krw'])}</strong>
+                (<strong>-{item['drop_pct']:.1f}%</strong>, 약 <strong>{fmt_dual(saved)} 절감</strong> 가능)
                 · 무료취소 마감: {item['free_cancel_deadline'] or '확인 필요'}
             </div>
             """,
@@ -277,6 +317,7 @@ with tab1:
     if history_rows:
         df_hist = pd.DataFrame(history_rows)
         df_hist["label"] = df_hist["city"] + " | " + df_hist["name"] + " (" + df_hist["status"] + ")"
+        df_hist["price_eur"] = df_hist["price_krw"].apply(lambda v: round(krw_to_eur(v), 1))
         fig = px.line(
             df_hist,
             x="recorded_date",
@@ -287,15 +328,17 @@ with tab1:
                 "platform": True,
                 "baseline_price_krw": ":,.0f",
                 "price_krw": ":,.0f",
+                "price_eur": ":,.0f",
                 "note": True,
                 "label": False,
             },
             labels={
                 "recorded_date": "기록일",
                 "price_krw": "가격 (KRW)",
+                "price_eur": "유로 환산 (€)",
                 "label": "숙소",
                 "platform": "플랫폼",
-                "baseline_price_krw": "기준/예약가",
+                "baseline_price_krw": "기준/예약가 (KRW)",
                 "note": "메모",
             },
         )
@@ -309,7 +352,7 @@ with tab1:
                         y=target_5pct,
                         line_dash="dot",
                         line_color="#e11d48",
-                        annotation_text=f"{a['name']} 5%↓ 기준 ({fmt_krw(target_5pct)})",
+                        annotation_text=f"{a['name']} 5%↓ 기준 ({fmt_dual(target_5pct)})",
                         annotation_position="bottom right",
                         annotation_font_color="#be123c",
                     )
@@ -365,8 +408,8 @@ with tab1:
                     "숙소명": a["name"],
                     "플랫폼": a["platform"],
                     "일정": f"{a['checkin_date'][5:]}~{a['checkout_date'][5:]} ({a['nights']}박)",
-                    "기준/예약가": fmt_krw(a["baseline_price_krw"]),
-                    "최근 가격": fmt_krw(a["latest_price_krw"]),
+                    "기준/예약가 (원화·유로)": fmt_dual(a["baseline_price_krw"]),
+                    "최근 가격 (원화·유로)": fmt_dual(a["latest_price_krw"]),
                     "변동률": f"{-a['drop_pct']:+.1f}%",
                     "알림": alert_badge,
                     "조건": " · ".join(conds),
@@ -391,24 +434,49 @@ with tab1:
             col_left, col_right = st.columns(2)
 
             with col_left:
+                price_currency = st.radio(
+                    "입력 통화 선택",
+                    options=["EUR (€)", "KRW (₩)"],
+                    horizontal=True,
+                    key="price_log_currency",
+                )
                 with st.form("add_price_form"):
                     st.markdown("**1) 새 관측 가격 기록 추가**")
                     rec_date = st.date_input("기록일", value=today)
-                    new_price = st.number_input(
-                        "관측 가격 (KRW)",
-                        min_value=10000,
-                        max_value=20000000,
-                        value=int(target["latest_price_krw"]),
-                        step=5000,
-                    )
+                    if price_currency == "EUR (€)":
+                        default_eur = round(krw_to_eur(target["latest_price_krw"]), 2)
+                        entered_eur = st.number_input(
+                            f"관측 가격 (EUR € · 실시간 환율 ₩{eur_krw_rate:,.1f} 자동 환산)",
+                            min_value=10.0,
+                            max_value=20000.0,
+                            value=max(10.0, float(default_eur)),
+                            step=10.0,
+                        )
+                        new_price_krw = int(round(entered_eur * eur_krw_rate))
+                        st.caption(f"→ 원화 환산 저장액: **{fmt_krw(new_price_krw)}**")
+                    else:
+                        new_price_krw = int(
+                            st.number_input(
+                                "관측 가격 (KRW ₩)",
+                                min_value=10000,
+                                max_value=20000000,
+                                value=int(target["latest_price_krw"]),
+                                step=5000,
+                            )
+                        )
+                        st.caption(f"→ 유로 환산: **{fmt_eur(new_price_krw)}**")
+
                     price_note = st.text_input("메모", placeholder="예: 회원가 특가 / 환율 반영")
                     submitted_price = st.form_submit_button("💾 가격 기록 저장", width="stretch")
                     if submitted_price:
+                        note_text = price_note.strip()
+                        if price_currency == "EUR (€)" and f"€{entered_eur:g}" not in note_text:
+                            note_text = f"€{entered_eur:,.0f} (환율 {eur_krw_rate:,.1f}) {note_text}".strip()
                         db.add_price_record(
                             target["id"],
                             rec_date.isoformat(),
-                            int(new_price),
-                            price_note,
+                            int(new_price_krw),
+                            note_text,
                         )
                         st.success("새 가격 기록이 저장되었습니다.")
                         st.rerun()
@@ -422,7 +490,7 @@ with tab1:
                         index=0 if target["status"] == "예약 확정" else 1,
                     )
                     e_baseline = st.number_input(
-                        "기준/예약 확정가 (KRW)",
+                        f"기준/예약 확정가 (KRW · 현재 약 {fmt_eur(target['baseline_price_krw'])})",
                         min_value=10000,
                         max_value=20000000,
                         value=int(target["baseline_price_krw"]),
@@ -477,6 +545,12 @@ with tab1:
                         st.rerun()
 
     with form_tab2:
+        new_acc_currency = st.radio(
+            "신규 숙소 기준가 통화",
+            options=["EUR (€)", "KRW (₩)"],
+            horizontal=True,
+            key="new_acc_currency",
+        )
         with st.form("new_acc_form"):
             st.markdown("**신규 모니터링 숙소 등록 (아고다 제외)**")
             n1, n2, n3 = st.columns(3)
@@ -488,7 +562,14 @@ with tab1:
             d1, d2, d3 = st.columns(3)
             n_checkin = d1.date_input("체크인", value=date(2027, 9, 29))
             n_checkout = d2.date_input("체크아웃", value=date(2027, 10, 2))
-            n_price = d3.number_input("초기 기준가 (KRW)", min_value=10000, max_value=20000000, value=850000, step=10000)
+            if new_acc_currency == "EUR (€)":
+                n_eur = d3.number_input("초기 기준가 (EUR €)", min_value=10.0, max_value=20000.0, value=600.0, step=10.0)
+                n_price_krw = int(round(n_eur * eur_krw_rate))
+                st.caption(f"→ 실시간 환율 환산액: **{fmt_krw(n_price_krw)}**")
+            else:
+                n_price_krw = int(
+                    d3.number_input("초기 기준가 (KRW ₩)", min_value=10000, max_value=20000000, value=850000, step=10000)
+                )
 
             st.markdown("**기본 조건**")
             nc1, nc2, nc3, nc4 = st.columns(4)
@@ -525,7 +606,7 @@ with tab1:
                             checkin_date=n_checkin.isoformat(),
                             checkout_date=n_checkout.isoformat(),
                             nights=(n_checkout - n_checkin).days,
-                            baseline_price_krw=int(n_price),
+                            baseline_price_krw=int(n_price_krw),
                             recorded_date=today.isoformat(),
                             free_cancellation=n_free_cancel,
                             breakfast_included=n_breakfast,
@@ -551,9 +632,10 @@ with tab2:
     # --- Full Trip Budget Estimator & Management ---
     st.subheader("💰 전체 여행 예상 견적 요약 및 관리")
     b1, b2, b3, b4 = st.columns(4)
-    b1.metric("총 예상 현금 지출", fmt_krw(total_budget_krw))
-    b2.metric("확정 지출", fmt_krw(confirmed_budget_krw))
-    b3.metric("미확정 예상 지출", fmt_krw(total_budget_krw - confirmed_budget_krw))
+    b1.metric("총 예상 현금 지출", fmt_krw(total_budget_krw), delta=f"약 {fmt_eur(total_budget_krw)}", delta_color="off")
+    b2.metric("확정 지출", fmt_krw(confirmed_budget_krw), delta=f"약 {fmt_eur(confirmed_budget_krw)}", delta_color="off")
+    rem_krw = total_budget_krw - confirmed_budget_krw
+    b3.metric("미확정 예상 지출", fmt_krw(rem_krw), delta=f"약 {fmt_eur(rem_krw)}", delta_color="off")
     b4.metric("총 소요 마일리지", f"{total_mileage:,} 마일")
 
     if budget_items:
@@ -569,22 +651,26 @@ with tab2:
                 title="카테고리별 예상 현금 비중",
             )
             fig_budget.update_traces(textposition="inside", textinfo="percent+label")
-            fig_budget.update_layout(height=320, showlegend=False, margin=dict(l=10, r=10, t=40, b=10))
+            fig_budget.update_layout(height=330, showlegend=False, margin=dict(l=10, r=10, t=40, b=10))
             st.plotly_chart(fig_budget, width="stretch")
 
         with b_col2:
             df_b_display = df_budget[
                 ["category", "item_name", "estimated_krw", "mileage", "status", "note"]
             ].copy()
+            df_b_display["eur_display"] = df_b_display["estimated_krw"].apply(fmt_eur)
             df_b_display["estimated_krw"] = df_b_display["estimated_krw"].apply(fmt_krw)
             df_b_display["mileage"] = df_b_display["mileage"].apply(
-                lambda m: f"{m:,} M" if m > 0 else "-"
+                lambda m: f"{int(m):,} M" if int(m) > 0 else "-"
             )
             df_b_display["status"] = df_b_display["status"].apply(
                 lambda s: f"✅ {s}" if s == "확정" else f"📝 {s}"
             )
-            df_b_display.columns = ["카테고리", "항목", "예상/확정 금액", "마일리지", "상태", "메모"]
-            st.dataframe(df_b_display, width="stretch", hide_index=True, height=320)
+            df_b_display = df_b_display[
+                ["category", "item_name", "estimated_krw", "eur_display", "mileage", "status", "note"]
+            ]
+            df_b_display.columns = ["카테고리", "항목", "원화 (KRW)", "유로 환산 (€)", "마일리지", "상태", "메모"]
+            st.dataframe(df_b_display, width="stretch", hide_index=True, height=330)
 
     b_form1, b_form2 = st.columns(2)
     with b_form1:
@@ -593,12 +679,25 @@ with tab2:
                 b_map = {f"[{b['category']}] {b['item_name']}": b for b in budget_items}
                 sel_b_label = st.selectbox("수정할 견적 항목", list(b_map.keys()))
                 sel_b = b_map[sel_b_label]
+                eb_curr = st.radio(
+                    "수정 통화", ["KRW (₩)", "EUR (€)"], horizontal=True, key="edit_budget_curr"
+                )
                 with st.form("edit_budget_form"):
                     eb1, eb2 = st.columns(2)
-                    eb_krw = eb1.number_input(
-                        "금액 (KRW)", min_value=0, max_value=50000000,
-                        value=int(sel_b["estimated_krw"]), step=10000
-                    )
+                    if eb_curr == "EUR (€)":
+                        eb_eur = eb1.number_input(
+                            "금액 (EUR €)", min_value=0.0, max_value=50000.0,
+                            value=round(krw_to_eur(sel_b["estimated_krw"]), 1), step=10.0
+                        )
+                        eb_krw = int(round(eb_eur * eur_krw_rate))
+                        st.caption(f"→ 원화 환산: **{fmt_krw(eb_krw)}**")
+                    else:
+                        eb_krw = int(
+                            eb1.number_input(
+                                "금액 (KRW ₩)", min_value=0, max_value=50000000,
+                                value=int(sel_b["estimated_krw"]), step=10000
+                            )
+                        )
                     eb_mile = eb2.number_input(
                         "마일리지", min_value=0, max_value=1000000,
                         value=int(sel_b["mileage"]), step=1000
@@ -621,13 +720,23 @@ with tab2:
 
     with b_form2:
         with st.expander("➕ 새 견적 항목 추가"):
+            nb_curr = st.radio(
+                "입력 통화", ["EUR (€)", "KRW (₩)"], horizontal=True, key="new_budget_curr"
+            )
             with st.form("add_budget_form"):
                 nb1, nb2 = st.columns(2)
                 nb_cat = nb1.selectbox("카테고리", list(db.BUDGET_CATEGORIES))
                 nb_status = nb2.selectbox("상태", ["예상", "확정"], key="new_budget_status")
                 nb_name = st.text_input("항목명", placeholder="예: 나폴리↔소렌토 전용 차량 픽업")
                 nb3, nb4 = st.columns(2)
-                nb_krw = nb3.number_input("금액 (KRW)", min_value=0, max_value=50000000, value=200000, step=10000)
+                if nb_curr == "EUR (€)":
+                    nb_eur = nb3.number_input("금액 (EUR €)", min_value=0.0, max_value=50000.0, value=150.0, step=10.0)
+                    nb_krw = int(round(nb_eur * eur_krw_rate))
+                    st.caption(f"→ 원화 환산: **{fmt_krw(nb_krw)}**")
+                else:
+                    nb_krw = int(
+                        nb3.number_input("금액 (KRW ₩)", min_value=0, max_value=50000000, value=200000, step=10000)
+                    )
                 nb_mile = nb4.number_input("마일리지", min_value=0, max_value=1000000, value=0, step=1000)
                 nb_note = st.text_input("메모 (선택)", key="new_budget_note")
                 if st.form_submit_button("💾 견적 항목 추가", width="stretch"):
@@ -669,24 +778,38 @@ with tab2:
 
     if flight_logs:
         df_flights = pd.DataFrame(flight_logs)
-        df_flights["series"] = df_flights["airline"] + " | " + df_flights["route"]
+        if "tax_surcharge_krw" not in df_flights.columns:
+            df_flights["tax_surcharge_krw"] = df_flights.get("price_krw", 0)
+        df_flights["tax_surcharge_krw"] = pd.to_numeric(
+            df_flights["tax_surcharge_krw"], errors="coerce"
+        ).fillna(0).astype(int)
+        df_flights["mileage_required"] = pd.to_numeric(
+            df_flights.get("mileage_required", 0), errors="coerce"
+        ).fillna(0).astype(int)
+        df_flights["series"] = (
+            df_flights["airline"].astype(str) + " | " + df_flights["route"].astype(str)
+        )
 
         f_chart = go.Figure()
         for series_name, grp in df_flights.groupby("series"):
+            hover_texts = [
+                (
+                    f"<b>{series_name}</b><br>"
+                    f"기록일: {row['recorded_date']}<br>"
+                    f"유류할증료·세금(1인): {fmt_dual(row['tax_surcharge_krw'])}<br>"
+                    f"필요 마일리지(1인): {int(row['mileage_required']):,}마일<br>"
+                    f"좌석 현황: {row['seat_status']}"
+                )
+                for _, row in grp.iterrows()
+            ]
             f_chart.add_trace(
                 go.Scatter(
-                    x=grp["recorded_date"],
-                    y=grp["tax_surcharge_krw"],
+                    x=grp["recorded_date"].astype(str).tolist(),
+                    y=grp["tax_surcharge_krw"].tolist(),
                     mode="lines+markers",
                     name=f"{series_name} (유류·세금)",
-                    hovertemplate=(
-                        "<b>%{fullData.name}</b><br>"
-                        "기록일: %{x}<br>"
-                        "유류할증료·세금(1인): ₩%{y:,.0f}<br>"
-                        "필요 마일리지(1인): %{customdata[0]:,}마일<br>"
-                        "좌석 현황: %{customdata[1]}<extra></extra>"
-                    ),
-                    customdata=grp[["mileage_required", "seat_status"]].values,
+                    text=hover_texts,
+                    hovertemplate="%{text}<extra></extra>",
                 )
             )
         f_chart.update_layout(
@@ -711,9 +834,9 @@ with tab2:
                 "note",
             ]
         ].copy()
-        df_f_display["tax_surcharge_krw"] = df_f_display["tax_surcharge_krw"].apply(fmt_krw)
+        df_f_display["tax_surcharge_krw"] = df_f_display["tax_surcharge_krw"].apply(fmt_dual)
         df_f_display["mileage_required"] = df_f_display["mileage_required"].apply(
-            lambda m: f"{m:,} 마일" if m > 0 else "-"
+            lambda m: f"{int(m):,} 마일" if int(m) > 0 else "-"
         )
         df_f_display.columns = [
             "기록일",
@@ -777,7 +900,7 @@ with tab2:
                 "도시/노선": a["city"],
                 "항목명": a["name"],
                 "일정": f"{a['checkin_date']} ~ {a['checkout_date']} ({a['nights']}박)",
-                "금액/마일리지": fmt_krw(a["baseline_price_krw"]),
+                "금액/마일리지": fmt_dual(a["baseline_price_krw"]),
                 "예약번호": a["booking_ref"] or "-",
                 "무료취소 마감": a["free_cancel_deadline"] or "-",
             }
