@@ -8,6 +8,10 @@ When running locally without secrets, it transparently falls back to SQLite.
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
+import hashlib
+import hmac
+import secrets
 import sqlite3
 from pathlib import Path
 from typing import Any
@@ -510,6 +514,12 @@ def init_db(db_path: Path = DB_PATH) -> None:
                 status TEXT NOT NULL DEFAULT '미완료',
                 action_url TEXT DEFAULT '',
                 note TEXT DEFAULT ''
+            );
+
+            CREATE TABLE IF NOT EXISTS app_settings (
+                setting_key TEXT PRIMARY KEY,
+                setting_value TEXT NOT NULL,
+                updated_at TEXT DEFAULT ''
             );
             """
         )
@@ -1297,3 +1307,118 @@ def update_prep_task(
             """,
             (status.strip(), due_date.strip(), action_url.strip(), note.strip(), int(task_id)),
         )
+
+
+# ---------------------------------------------------------------------------
+# App Settings & Access PIN Helpers (Hybrid Google Sheets / SQLite)
+# ---------------------------------------------------------------------------
+
+def hash_pin(pin: str) -> str:
+    """Return a salted SHA-256 hash string for storing an access PIN safely."""
+    salt = secrets.token_hex(8)
+    digest = hashlib.sha256(f"{salt}:{pin}".encode("utf-8")).hexdigest()
+    return f"sha256:{salt}:{digest}"
+
+
+def verify_pin(pin: str, stored_value: str) -> bool:
+    """Verify a candidate PIN against a salted SHA-256 hash (or legacy plaintext)."""
+    if not stored_value:
+        return False
+    if stored_value.startswith("sha256:"):
+        parts = stored_value.split(":", 2)
+        if len(parts) != 3:
+            return False
+        _, salt, expected_hex = parts
+        candidate_hex = hashlib.sha256(f"{salt}:{pin}".encode("utf-8")).hexdigest()
+        return hmac.compare_digest(candidate_hex, expected_hex)
+    return hmac.compare_digest(pin, stored_value)
+
+
+def _read_gsheet_settings() -> dict[str, str]:
+    ss = _get_spreadsheet()
+    existing_titles = {ws.title for ws in ss.worksheets()}
+    if "app_settings" not in existing_titles:
+        return {}
+    ws = ss.worksheet("app_settings")
+    vals = ws.get_all_values()
+    result: dict[str, str] = {}
+    for row in vals[1:]:
+        if len(row) >= 2 and str(row[0]).strip():
+            result[str(row[0]).strip()] = str(row[1]).strip()
+    return result
+
+
+def get_setting(key: str, db_path: Path = DB_PATH) -> str | None:
+    if is_cloud_backend():
+        try:
+            settings = _read_gsheet_settings()
+            val = settings.get(key)
+            return val if val else None
+        except Exception:
+            return None
+
+    with get_connection(db_path) as conn:
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS app_settings (
+                setting_key TEXT PRIMARY KEY,
+                setting_value TEXT NOT NULL,
+                updated_at TEXT DEFAULT ''
+            )
+            """
+        )
+        row = conn.execute(
+            "SELECT setting_value FROM app_settings WHERE setting_key = ?",
+            (key,),
+        ).fetchone()
+        return str(row["setting_value"]) if row and row["setting_value"] else None
+
+
+def set_setting(key: str, value: str, db_path: Path = DB_PATH) -> None:
+    now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    if is_cloud_backend():
+        ss = _get_spreadsheet()
+        existing_titles = {ws.title for ws in ss.worksheets()}
+        if "app_settings" not in existing_titles:
+            ws = ss.add_worksheet(title="app_settings", rows=50, cols=3)
+            ws.update([["setting_key", "setting_value", "updated_at"], [key, value, now_iso]], value_input_option="USER_ENTERED")
+            _clear_gsheets_cache()
+            return
+
+        ws = ss.worksheet("app_settings")
+        vals = ws.get_all_values()
+        if not vals:
+            ws.update([["setting_key", "setting_value", "updated_at"], [key, value, now_iso]], value_input_option="USER_ENTERED")
+            _clear_gsheets_cache()
+            return
+
+        for idx, row in enumerate(vals[1:], start=2):
+            if row and str(row[0]).strip() == key:
+                ws.update(f"A{idx}:C{idx}", [[key, value, now_iso]], value_input_option="USER_ENTERED")
+                _clear_gsheets_cache()
+                return
+        ws.append_row([key, value, now_iso], value_input_option="USER_ENTERED")
+        _clear_gsheets_cache()
+        return
+
+    with get_connection(db_path) as conn:
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS app_settings (
+                setting_key TEXT PRIMARY KEY,
+                setting_value TEXT NOT NULL,
+                updated_at TEXT DEFAULT ''
+            )
+            """
+        )
+        conn.execute(
+            """
+            INSERT INTO app_settings (setting_key, setting_value, updated_at)
+            VALUES (?, ?, ?)
+            ON CONFLICT(setting_key) DO UPDATE SET
+                setting_value = excluded.setting_value,
+                updated_at = excluded.updated_at
+            """,
+            (key, value, now_iso),
+        )
+

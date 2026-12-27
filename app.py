@@ -25,29 +25,77 @@ st.set_page_config(
 )
 
 
-def _get_configured_pin() -> str | None:
+def _get_secret_str(key: str) -> str | None:
     try:
-        pin = st.secrets.get("APP_PIN")
-        return str(pin).strip() if pin is not None and str(pin).strip() else None
+        val = st.secrets.get(key)
+        return str(val).strip() if val is not None and str(val).strip() else None
     except Exception:
         return None
 
 
-# PIN gate (active whenever APP_PIN is configured in Streamlit Cloud secrets)
-configured_pin = _get_configured_pin()
-if configured_pin:
-    if not st.session_state.get("authenticated", False):
-        st.title("🔒 2027 남부 이탈리아 여행 트래커")
-        st.caption("개인용 대시보드입니다. 접속 비밀번호(PIN)를 입력해 주세요.")
-        with st.form("pin_login_form"):
-            pin_input = st.text_input("접속 비밀번호(PIN)", type="password")
-            if st.form_submit_button("접속", width="stretch"):
-                if pin_input == configured_pin:
+# Initialize DB before auth check so persisted admin-configured PIN can be verified
+db.init_db()
+
+
+def _verify_access_password(candidate: str, stored_hash: str | None, secret_pin: str | None, admin_pin: str | None) -> bool:
+    if not candidate:
+        return False
+    if admin_pin and db.verify_pin(candidate, admin_pin):
+        return True
+    if stored_hash:
+        return db.verify_pin(candidate, stored_hash)
+    if secret_pin:
+        return db.verify_pin(candidate, secret_pin)
+    return False
+
+
+_secret_pin = _get_secret_str("APP_PIN")
+_admin_pin = _get_secret_str("ADMIN_PIN")
+_stored_pin_hash = db.get_setting("access_pin_hash")
+
+if not _stored_pin_hash and not _secret_pin:
+    # First-time setup: let the operator set the access password right in the UI
+    _, center_col, _ = st.columns([1, 2, 1])
+    with center_col:
+        st.title("🔐 초기 접속 비밀번호 설정")
+        st.info(
+            "아직 접속 비밀번호가 설정되지 않았습니다. 운영자께서 사이트 접속용 비밀번호를 설정해 주세요.\n\n"
+            "설정된 비밀번호는 암호화(SHA-256)되어 저장되며, 로그인 후 언제든 상단 **🔐 보안 설정**에서 변경할 수 있습니다."
+        )
+        with st.form("initial_pin_setup_form"):
+            new_pin = st.text_input("새 접속 비밀번호 (4자 이상)", type="password")
+            confirm_pin = st.text_input("비밀번호 확인", type="password")
+            if st.form_submit_button("✅ 비밀번호 설정 및 입장", type="primary", width="stretch"):
+                if len(new_pin.strip()) < 4:
+                    st.error("비밀번호는 4자 이상으로 입력해 주세요.")
+                elif new_pin.strip() != confirm_pin.strip():
+                    st.error("비밀번호 확인이 일치하지 않습니다.")
+                else:
+                    db.set_setting("access_pin_hash", db.hash_pin(new_pin.strip()))
                     st.session_state["authenticated"] = True
+                    st.success("접속 비밀번호가 설정되었습니다!")
+                    st.rerun()
+    st.stop()
+
+if not st.session_state.get("authenticated", False):
+    _, center_col, _ = st.columns([1, 2, 1])
+    with center_col:
+        st.title("🔒 2027 남부 이탈리아 여행 트래커")
+        st.caption("개인·동행자 전용 페이지입니다. 운영자가 설정한 접속 비밀번호를 입력해 주세요.")
+        fail_count = int(st.session_state.get("auth_fail_count", 0))
+        with st.form("pin_login_form"):
+            pin_input = st.text_input("접속 비밀번호", type="password", placeholder="비밀번호 입력")
+            if st.form_submit_button("🔓 입장하기", type="primary", width="stretch"):
+                if _verify_access_password(pin_input.strip(), _stored_pin_hash, _secret_pin, _admin_pin):
+                    st.session_state["authenticated"] = True
+                    st.session_state["auth_fail_count"] = 0
                     st.rerun()
                 else:
+                    st.session_state["auth_fail_count"] = fail_count + 1
                     st.error("비밀번호가 올바르지 않습니다.")
-        st.stop()
+        if fail_count >= 5:
+            st.warning("비밀번호 입력 오류가 반복되고 있습니다. 운영자에게 비밀번호를 확인해 주세요.")
+    st.stop()
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
@@ -72,8 +120,6 @@ def fetch_eur_krw_rate() -> tuple[float, str, bool]:
     return FALLBACK_EUR_KRW, "오프라인 기본값", False
 
 
-# Initialize DB (Google Sheets on Cloud / SQLite locally) & auto-seed if empty
-db.init_db()
 eur_krw_rate, rate_as_of, rate_is_live = fetch_eur_krw_rate()
 
 # Subtle styling for alert banners & cards
@@ -168,7 +214,7 @@ total_mileage = sum(int(b["mileage"]) for b in budget_items)
 # ---------------------------------------------------------------------------
 # Header & Top KPI Cards
 # ---------------------------------------------------------------------------
-h_col1, h_col2 = st.columns([5, 1])
+h_col1, h_col2, h_col3 = st.columns([4.4, 1.1, 1.0])
 with h_col1:
     st.title("🇮🇹 2027 남부 이탈리아 여행 통합 트래커")
     rate_label = "실시간 환율" if rate_is_live else "기준 환율"
@@ -182,6 +228,30 @@ with h_col2:
     if st.button("🔄 시트·환율 새로고침", width="stretch"):
         st.cache_data.clear()
         st.rerun()
+with h_col3:
+    st.write("")
+    with st.popover("🔐 보안 설정", use_container_width=True):
+        st.markdown("**운영자 접속 비밀번호 변경**")
+        with st.form("change_pin_form"):
+            cur_pin = st.text_input("현재 비밀번호", type="password")
+            nxt_pin = st.text_input("새 비밀번호 (4자 이상)", type="password")
+            nxt_pin_confirm = st.text_input("새 비밀번호 확인", type="password")
+            if st.form_submit_button("💾 비밀번호 변경", type="primary", width="stretch"):
+                if not _verify_access_password(cur_pin.strip(), _stored_pin_hash, _secret_pin, _admin_pin):
+                    st.error("현재 비밀번호가 일치하지 않습니다.")
+                elif len(nxt_pin.strip()) < 4:
+                    st.error("새 비밀번호는 4자 이상이어야 합니다.")
+                elif nxt_pin.strip() != nxt_pin_confirm.strip():
+                    st.error("새 비밀번호 확인이 일치하지 않습니다.")
+                else:
+                    db.set_setting("access_pin_hash", db.hash_pin(nxt_pin.strip()))
+                    st.success("비밀번호가 안전하게 변경되었습니다.")
+                    st.rerun()
+        st.divider()
+        if st.button("🚪 로그아웃 (화면 잠금)", width="stretch"):
+            st.session_state["authenticated"] = False
+            st.rerun()
+        st.caption("💡 비상 시 Streamlit Cloud Secrets의 `ADMIN_PIN`으로도 접속할 수 있습니다.")
 
 kpi1, kpi2, kpi3, kpi4 = st.columns(4)
 with kpi1:
