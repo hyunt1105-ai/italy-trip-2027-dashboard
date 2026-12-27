@@ -33,6 +33,12 @@ def _get_secret_str(key: str) -> str | None:
         return None
 
 
+# Ensure latest db migrations run immediately after deploy (clears stale Streamlit cache once)
+SCHEMA_SYNC_VERSION = 3
+if st.session_state.get("_schema_sync_version") != SCHEMA_SYNC_VERSION:
+    st.cache_data.clear()
+    st.session_state["_schema_sync_version"] = SCHEMA_SYNC_VERSION
+
 # Initialize DB before auth check so persisted admin-configured PIN can be verified
 db.init_db()
 

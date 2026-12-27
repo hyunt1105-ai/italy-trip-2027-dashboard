@@ -140,6 +140,14 @@ def _clear_gsheets_cache() -> None:
         pass
 
 
+def _ws_update_range(ws, range_name: str, values: list[list[Any]]) -> None:
+    """Update a Google Sheets range safely across both gspread 6.x and 5.x."""
+    try:
+        ws.update(values=values, range_name=range_name, value_input_option="USER_ENTERED")
+    except TypeError:
+        ws.update(range_name, values, value_input_option="USER_ENTERED")
+
+
 def _parse_sheet_rows(table_name: str, values: list[list[str]]) -> list[dict[str, Any]]:
     if len(values) <= 1:
         return []
@@ -497,6 +505,11 @@ def init_db(db_path: Path = DB_PATH) -> None:
             _migrate_existing_sqlite(conn, sample)
 
 
+def _is_combined_rome_budget(name: str) -> bool:
+    s = str(name or "")
+    return "로마" in s and ("4박" in s or ("입국" in s and "3박" in s) or ("1박" in s and "3박" in s))
+
+
 def _migrate_existing_sqlite(conn: sqlite3.Connection, sample: dict[str, list[list[Any]]]) -> None:
     """Idempotently migrate older SQLite schemas/seed rows while preserving user edits."""
     # 1) Ensure review_group column exists on dining_spots
@@ -505,9 +518,8 @@ def _migrate_existing_sqlite(conn: sqlite3.Connection, sample: dict[str, list[li
         conn.execute("ALTER TABLE dining_spots ADD COLUMN review_group TEXT DEFAULT '🇰🇷 한국인 호평'")
 
     # 2) Split legacy combined Rome 4-night budget item into 2 rows (1-night entry + 3-night return)
-    old_rome = conn.execute(
-        "SELECT id FROM budget_items WHERE item_name LIKE '%입국 1박 + 귀국 전 3박%' OR item_name LIKE '%총 4박 예상%'"
-    ).fetchone()
+    budget_rows = conn.execute("SELECT id, item_name FROM budget_items").fetchall()
+    old_rome = next((r for r in budget_rows if _is_combined_rome_budget(r["item_name"])), None)
     if old_rome:
         conn.execute(
             """
@@ -523,9 +535,7 @@ def _migrate_existing_sqlite(conn: sqlite3.Connection, sample: dict[str, list[li
                 old_rome["id"],
             ),
         )
-        has_return_rome = conn.execute(
-            "SELECT 1 FROM budget_items WHERE item_name LIKE '%로마 복귀 숙소%'"
-        ).fetchone()
+        has_return_rome = any("로마 복귀 숙소" in str(r["item_name"]) for r in budget_rows)
         if not has_return_rome:
             conn.execute(
                 """
@@ -561,7 +571,33 @@ def _migrate_existing_sqlite(conn: sqlite3.Connection, sample: dict[str, list[li
                     (new_acc_id, "2026-12-27", int(row[8]), "초기 반영가"),
                 )
 
-    # 4) Upgrade dining_spots to 30 curated KR/Local spots if still on initial <=10 sample rows
+    # 4) Upgrade legacy fake sample flight logs to real monthly Korean Air tiers
+    has_legacy_flight = conn.execute(
+        "SELECT 1 FROM return_flight_logs WHERE recorded_date = '2026-11-15' AND tax_surcharge_krw = 228000"
+    ).fetchone()
+    if has_legacy_flight:
+        conn.execute("DELETE FROM return_flight_logs")
+        cols = TABLE_COLUMNS["return_flight_logs"]
+        ph = ", ".join(["?"] * len(cols))
+        conn.executemany(
+            f"INSERT INTO return_flight_logs ({', '.join(cols)}) VALUES ({ph})",
+            sample["return_flight_logs"],
+        )
+
+    # 5) Upgrade legacy itinerary without KE931/KE932 flight times
+    has_ke931 = conn.execute(
+        "SELECT 1 FROM itinerary WHERE route_plan LIKE '%KE931%'"
+    ).fetchone()
+    if not has_ke931 and conn.execute("SELECT COUNT(*) FROM itinerary").fetchone()[0] <= 11:
+        conn.execute("DELETE FROM itinerary")
+        cols = TABLE_COLUMNS["itinerary"]
+        ph = ", ".join(["?"] * len(cols))
+        conn.executemany(
+            f"INSERT INTO itinerary ({', '.join(cols)}) VALUES ({ph})",
+            sample["itinerary"],
+        )
+
+    # 6) Upgrade dining_spots to 30 curated KR/Local spots if still on initial <=12 sample rows
     if conn.execute("SELECT COUNT(*) FROM dining_spots").fetchone()[0] <= 12:
         conn.execute("DELETE FROM dining_spots")
         cols = TABLE_COLUMNS["dining_spots"]
@@ -571,7 +607,7 @@ def _migrate_existing_sqlite(conn: sqlite3.Connection, sample: dict[str, list[li
             sample["dining_spots"],
         )
 
-    # 5) Backfill Positano Tennis Court task if absent
+    # 7) Backfill Positano Tennis Court task if absent
     has_tennis = conn.execute(
         "SELECT 1 FROM prep_tasks WHERE task_name LIKE '%Tennis al Settimo Piano%' OR task_name LIKE '%테니스%'"
     ).fetchone()
@@ -613,11 +649,11 @@ def _init_gsheets() -> None:
         if len(b_vals) > 1:
             has_return_rome = any("로마 복귀 숙소" in str(r[2]) for r in b_vals[1:] if len(r) > 2)
             for idx, r in enumerate(b_vals[1:], start=2):
-                if len(r) > 2 and ("입국 1박 + 귀국 전 3박" in str(r[2]) or "총 4박 예상" in str(r[2])):
-                    ws_b.update(
+                if len(r) > 2 and _is_combined_rome_budget(str(r[2])):
+                    _ws_update_range(
+                        ws_b,
                         f"A{idx}:G{idx}",
                         [[r[0], "숙소", "로마 입국 숙소 (9/22, 1박 예상)", 300000, 0, "예상", "테르미니 북서/정문 안전구역 호텔 1박 예상가"]],
-                        value_input_option="USER_ENTERED",
                     )
                     if not has_return_rome:
                         max_id = max((int(x[0]) for x in b_vals[1:] if x and str(x[0]).isdigit()), default=0)
@@ -895,11 +931,7 @@ def update_accommodation(
             }
         )
         updated_values = [existing_row.get(col, "") for col in TABLE_COLUMNS["accommodations"]]
-        ws.update(
-            f"A{target_row_idx}:U{target_row_idx}",
-            [updated_values],
-            value_input_option="USER_ENTERED",
-        )
+        _ws_update_range(ws, f"A{target_row_idx}:U{target_row_idx}", [updated_values])
         _clear_gsheets_cache()
         return
 
@@ -1182,14 +1214,32 @@ def add_dining_spot(
 
 
 def fetch_budget_items(db_path: Path = DB_PATH) -> list[dict[str, Any]]:
+    cat_rank = {c: idx for idx, c in enumerate(BUDGET_CATEGORIES)}
+
+    def _sort_key(r: dict[str, Any]) -> tuple[int, int, int]:
+        cat = str(r.get("category", ""))
+        name = str(r.get("item_name", ""))
+        sub_rank = 5
+        if cat == "숙소":
+            if "로마 입국" in name:
+                sub_rank = 1
+            elif "로마 복귀" in name or "로마" in name:
+                sub_rank = 2
+            elif "소렌토" in name:
+                sub_rank = 3
+            elif "아말피" in name:
+                sub_rank = 4
+        return (cat_rank.get(cat, 99), sub_rank, int(r.get("id", 0)))
+
     if is_cloud_backend():
         rows = _read_gsheet_table("budget_items")
-        rows.sort(key=lambda r: int(r["id"]))
+        rows.sort(key=_sort_key)
         return rows
 
     with get_connection(db_path) as conn:
-        rows = conn.execute("SELECT * FROM budget_items ORDER BY id ASC").fetchall()
-        return [dict(r) for r in rows]
+        rows = [dict(r) for r in conn.execute("SELECT * FROM budget_items ORDER BY id ASC").fetchall()]
+        rows.sort(key=_sort_key)
+        return rows
 
 
 def add_budget_item(
@@ -1266,7 +1316,7 @@ def update_budget_item(
                     }
                 )
                 updated = [existing.get(col, "") for col in TABLE_COLUMNS["budget_items"]]
-                ws.update(f"A{idx}:G{idx}", [updated], value_input_option="USER_ENTERED")
+                _ws_update_range(ws, f"A{idx}:G{idx}", [updated])
                 _clear_gsheets_cache()
                 return
         return
@@ -1372,7 +1422,7 @@ def update_prep_task(
                     }
                 )
                 updated = [existing.get(col, "") for col in TABLE_COLUMNS["prep_tasks"]]
-                ws.update(f"A{idx}:H{idx}", [updated], value_input_option="USER_ENTERED")
+                _ws_update_range(ws, f"A{idx}:H{idx}", [updated])
                 _clear_gsheets_cache()
                 return
         return
@@ -1473,7 +1523,7 @@ def set_setting(key: str, value: str, db_path: Path = DB_PATH) -> None:
 
         for idx, row in enumerate(vals[1:], start=2):
             if row and str(row[0]).strip() == key:
-                ws.update(f"A{idx}:C{idx}", [[key, value, now_iso]], value_input_option="USER_ENTERED")
+                _ws_update_range(ws, f"A{idx}:C{idx}", [[key, value, now_iso]])
                 _clear_gsheets_cache()
                 return
         ws.append_row([key, value, now_iso], value_input_option="USER_ENTERED")
