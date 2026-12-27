@@ -96,17 +96,21 @@ def fmt_krw(amount: int | float) -> str:
 # ---------------------------------------------------------------------------
 accommodations = db.fetch_accommodations_with_latest_price()
 itinerary_rows = db.fetch_itinerary()
+budget_items = db.fetch_budget_items()
 
 today = date.today()
 dday_delta = (TRIP_START_DATE - today).days
 dday_text = f"D-{dday_delta}" if dday_delta > 0 else ("D-Day!" if dday_delta == 0 else f"D+{abs(dday_delta)}")
 
 confirmed_acc = [a for a in accommodations if a["status"] == "예약 확정"]
-# 확정 예약 수 = 출국편 항공권(확정 1건) + 확정 숙소 건수
-confirmed_booking_count = 1 + len(confirmed_acc)
+confirmed_booking_count = 1 + len(confirmed_acc)  # 출국 항공권 1건 + 확정 숙소
 
 drop_alerts_all = [a for a in accommodations if a["is_drop_alert"]]
 amalfi_confirmed_alerts = [a for a in accommodations if a["is_amalfi_confirmed_alert"]]
+
+total_budget_krw = sum(int(b["estimated_krw"]) for b in budget_items)
+confirmed_budget_krw = sum(int(b["estimated_krw"]) for b in budget_items if b["status"] == "확정")
+total_mileage = sum(int(b["mileage"]) for b in budget_items)
 
 # ---------------------------------------------------------------------------
 # Header & Top KPI Cards
@@ -116,7 +120,7 @@ with h_col1:
     st.title("🇮🇹 2027 남부 이탈리아 여행 통합 트래커")
     st.caption(
         f"일정: {TRIP_START_DATE.strftime('%Y.%m.%d')} ~ {TRIP_END_DATE.strftime('%Y.%m.%d')} "
-        f"(로마 · 소렌토 · 아말피) | 저장소: {db.get_backend_name()}"
+        f"(로마 → 소렌토 → 아말피 → 로마 귀국) | 저장소: {db.get_backend_name()}"
     )
 with h_col2:
     if db.is_cloud_backend():
@@ -125,7 +129,7 @@ with h_col2:
             st.cache_data.clear()
             st.rerun()
 
-kpi1, kpi2, kpi3 = st.columns(3)
+kpi1, kpi2, kpi3, kpi4 = st.columns(4)
 with kpi1:
     st.metric(
         label="📅 여행 D-Day (출국 9/22)",
@@ -148,6 +152,13 @@ with kpi3:
         if amalfi_confirmed_alerts
         else "아말피 확정 숙소 특이 변동 없음",
         delta_color="inverse" if amalfi_confirmed_alerts else "off",
+    )
+with kpi4:
+    st.metric(
+        label="💰 전체 예상 현금 견적",
+        value=fmt_krw(total_budget_krw),
+        delta=f"확정 {fmt_krw(confirmed_budget_krw)} · 마일리지 {total_mileage:,}M",
+        delta_color="off",
     )
 
 # Prominent highlight alert for confirmed Amalfi accommodation(s) dropping >= 5%
@@ -173,7 +184,7 @@ st.divider()
 # ---------------------------------------------------------------------------
 # Main Tabs
 # ---------------------------------------------------------------------------
-tab1, tab2 = st.tabs(["🏨 숙소 모니터링", "✈️ 항공권 & 일정"])
+tab1, tab2 = st.tabs(["🏨 숙소 모니터링", "✈️ 항공권 · 전체 견적 & 일정"])
 
 # ===========================================================================
 # TAB 1: 숙소 모니터링
@@ -247,7 +258,6 @@ with tab1:
 
     history_rows = db.fetch_price_history(city=chart_city)
     filtered_ids = {a["id"] for a in filtered_acc}
-    # If user applied condition filters, keep matching accommodations; otherwise show city selection
     any_condition_filter = any(
         [
             f_free_cancel,
@@ -289,7 +299,6 @@ with tab1:
                 "note": "메모",
             },
         )
-        # Add 5% drop threshold reference lines for confirmed Amalfi accommodations when visible
         for a in accommodations:
             if a["city"] == "아말피" and a["status"] == "예약 확정":
                 if chart_city in ("전체", "아말피") and (
@@ -381,7 +390,6 @@ with tab1:
 
             col_left, col_right = st.columns(2)
 
-            # Left: Add new price record
             with col_left:
                 with st.form("add_price_form"):
                     st.markdown("**1) 새 관측 가격 기록 추가**")
@@ -405,7 +413,6 @@ with tab1:
                         st.success("새 가격 기록이 저장되었습니다.")
                         st.rerun()
 
-            # Right: Update accommodation metadata, conditions & Airbnb checklist
             with col_right:
                 with st.form("edit_acc_form"):
                     st.markdown("**2) 예약 상태 · 조건 · 에어비앤비 평가 수정**")
@@ -479,8 +486,8 @@ with tab1:
 
             n_name = st.text_input("숙소명", placeholder="예: Grand Hotel Excelsior Vittoria")
             d1, d2, d3 = st.columns(3)
-            n_checkin = d1.date_input("체크인", value=date(2027, 9, 26))
-            n_checkout = d2.date_input("체크아웃", value=date(2027, 9, 29))
+            n_checkin = d1.date_input("체크인", value=date(2027, 9, 29))
+            n_checkout = d2.date_input("체크아웃", value=date(2027, 10, 2))
             n_price = d3.number_input("초기 기준가 (KRW)", min_value=10000, max_value=20000000, value=850000, step=10000)
 
             st.markdown("**기본 조건**")
@@ -499,7 +506,7 @@ with tab1:
 
             m1, m2 = st.columns(2)
             n_ref = m1.text_input("예약 번호 (선택)")
-            n_deadline = m2.text_input("무료 취소 마감일 (선택)", placeholder="예: 2027-09-19 10:00")
+            n_deadline = m2.text_input("무료 취소 마감일 (선택)", placeholder="예: 2027-09-24 15:00")
             n_notes = st.text_input("메모 (선택)")
 
             submitted_new = st.form_submit_button("➕ 숙소 등록", width="stretch")
@@ -538,9 +545,108 @@ with tab1:
                         st.error(str(exc))
 
 # ===========================================================================
-# TAB 2: 항공권 & 일정
+# TAB 2: 항공권 · 전체 견적 & 일정
 # ===========================================================================
 with tab2:
+    # --- Full Trip Budget Estimator & Management ---
+    st.subheader("💰 전체 여행 예상 견적 요약 및 관리")
+    b1, b2, b3, b4 = st.columns(4)
+    b1.metric("총 예상 현금 지출", fmt_krw(total_budget_krw))
+    b2.metric("확정 지출", fmt_krw(confirmed_budget_krw))
+    b3.metric("미확정 예상 지출", fmt_krw(total_budget_krw - confirmed_budget_krw))
+    b4.metric("총 소요 마일리지", f"{total_mileage:,} 마일")
+
+    if budget_items:
+        df_budget = pd.DataFrame(budget_items)
+        b_col1, b_col2 = st.columns([2, 3])
+        with b_col1:
+            cat_sum = df_budget.groupby("category", as_index=False)["estimated_krw"].sum()
+            fig_budget = px.pie(
+                cat_sum,
+                names="category",
+                values="estimated_krw",
+                hole=0.45,
+                title="카테고리별 예상 현금 비중",
+            )
+            fig_budget.update_traces(textposition="inside", textinfo="percent+label")
+            fig_budget.update_layout(height=320, showlegend=False, margin=dict(l=10, r=10, t=40, b=10))
+            st.plotly_chart(fig_budget, width="stretch")
+
+        with b_col2:
+            df_b_display = df_budget[
+                ["category", "item_name", "estimated_krw", "mileage", "status", "note"]
+            ].copy()
+            df_b_display["estimated_krw"] = df_b_display["estimated_krw"].apply(fmt_krw)
+            df_b_display["mileage"] = df_b_display["mileage"].apply(
+                lambda m: f"{m:,} M" if m > 0 else "-"
+            )
+            df_b_display["status"] = df_b_display["status"].apply(
+                lambda s: f"✅ {s}" if s == "확정" else f"📝 {s}"
+            )
+            df_b_display.columns = ["카테고리", "항목", "예상/확정 금액", "마일리지", "상태", "메모"]
+            st.dataframe(df_b_display, width="stretch", hide_index=True, height=320)
+
+    b_form1, b_form2 = st.columns(2)
+    with b_form1:
+        with st.expander("✏️ 기존 견적 항목 수정"):
+            if budget_items:
+                b_map = {f"[{b['category']}] {b['item_name']}": b for b in budget_items}
+                sel_b_label = st.selectbox("수정할 견적 항목", list(b_map.keys()))
+                sel_b = b_map[sel_b_label]
+                with st.form("edit_budget_form"):
+                    eb1, eb2 = st.columns(2)
+                    eb_krw = eb1.number_input(
+                        "금액 (KRW)", min_value=0, max_value=50000000,
+                        value=int(sel_b["estimated_krw"]), step=10000
+                    )
+                    eb_mile = eb2.number_input(
+                        "마일리지", min_value=0, max_value=1000000,
+                        value=int(sel_b["mileage"]), step=1000
+                    )
+                    eb_status = st.selectbox(
+                        "상태", ["예상", "확정"],
+                        index=1 if sel_b["status"] == "확정" else 0
+                    )
+                    eb_note = st.text_input("메모", value=sel_b["note"] or "")
+                    if st.form_submit_button("💾 견적 수정 저장", width="stretch"):
+                        db.update_budget_item(
+                            sel_b["id"],
+                            estimated_krw=int(eb_krw),
+                            mileage=int(eb_mile),
+                            status=eb_status,
+                            note=eb_note,
+                        )
+                        st.success("견적 항목이 업데이트되었습니다.")
+                        st.rerun()
+
+    with b_form2:
+        with st.expander("➕ 새 견적 항목 추가"):
+            with st.form("add_budget_form"):
+                nb1, nb2 = st.columns(2)
+                nb_cat = nb1.selectbox("카테고리", list(db.BUDGET_CATEGORIES))
+                nb_status = nb2.selectbox("상태", ["예상", "확정"], key="new_budget_status")
+                nb_name = st.text_input("항목명", placeholder="예: 나폴리↔소렌토 전용 차량 픽업")
+                nb3, nb4 = st.columns(2)
+                nb_krw = nb3.number_input("금액 (KRW)", min_value=0, max_value=50000000, value=200000, step=10000)
+                nb_mile = nb4.number_input("마일리지", min_value=0, max_value=1000000, value=0, step=1000)
+                nb_note = st.text_input("메모 (선택)", key="new_budget_note")
+                if st.form_submit_button("💾 견적 항목 추가", width="stretch"):
+                    if not nb_name.strip():
+                        st.error("항목명을 입력해 주세요.")
+                    else:
+                        db.add_budget_item(
+                            category=nb_cat,
+                            item_name=nb_name,
+                            estimated_krw=int(nb_krw),
+                            mileage=int(nb_mile),
+                            status=nb_status,
+                            note=nb_note,
+                        )
+                        st.success("새 견적 항목이 추가되었습니다.")
+                        st.rerun()
+
+    st.divider()
+
     # --- Outbound Confirmed Flight Card ---
     st.subheader("🛫 출국편 항공권 (확정)")
     st.markdown(
@@ -554,8 +660,11 @@ with tab2:
         unsafe_allow_html=True,
     )
 
-    # --- Return Flight Monitoring ---
-    st.subheader("🛬 귀국편 항공권 가격 / 마일리지 모니터링")
+    # --- Return Flight Monitoring (Fuel Surcharge + Taxes & Mileage Award) ---
+    st.subheader("🛬 귀국편 마일리지 발권 모니터링 (로마 FCO → 인천 ICN)")
+    st.caption(
+        "마일리지 발권 기준 — 실제 현금 부담분인 **유류할증료·공항세(1인)** 변동 추이와 **보너스 좌석 현황**을 추적합니다."
+    )
     flight_logs = db.fetch_return_flight_logs()
 
     if flight_logs:
@@ -567,23 +676,23 @@ with tab2:
             f_chart.add_trace(
                 go.Scatter(
                     x=grp["recorded_date"],
-                    y=grp["price_krw"],
+                    y=grp["tax_surcharge_krw"],
                     mode="lines+markers",
-                    name=f"{series_name} (현금가)",
+                    name=f"{series_name} (유류·세금)",
                     hovertemplate=(
                         "<b>%{fullData.name}</b><br>"
                         "기록일: %{x}<br>"
-                        "현금가: ₩%{y:,.0f}<br>"
-                        "마일리지: %{customdata[0]:,}마일<br>"
-                        "좌석: %{customdata[1]}<extra></extra>"
+                        "유류할증료·세금(1인): ₩%{y:,.0f}<br>"
+                        "필요 마일리지(1인): %{customdata[0]:,}마일<br>"
+                        "좌석 현황: %{customdata[1]}<extra></extra>"
                     ),
                     customdata=grp[["mileage_required", "seat_status"]].values,
                 )
             )
         f_chart.update_layout(
-            height=340,
+            height=320,
             xaxis_title="기록일",
-            yaxis_title="현금 기준 가격 (KRW)",
+            yaxis_title="유류할증료·공항세 (KRW, 1인)",
             yaxis_tickformat=",",
             hovermode="x unified",
             margin=dict(l=20, r=20, t=20, b=20),
@@ -596,13 +705,13 @@ with tab2:
                 "airline",
                 "route",
                 "cabin_class",
-                "price_krw",
+                "tax_surcharge_krw",
                 "mileage_required",
                 "seat_status",
                 "note",
             ]
         ].copy()
-        df_f_display["price_krw"] = df_f_display["price_krw"].apply(fmt_krw)
+        df_f_display["tax_surcharge_krw"] = df_f_display["tax_surcharge_krw"].apply(fmt_krw)
         df_f_display["mileage_required"] = df_f_display["mileage_required"].apply(
             lambda m: f"{m:,} 마일" if m > 0 else "-"
         )
@@ -611,14 +720,14 @@ with tab2:
             "항공사",
             "노선",
             "좌석/유형",
-            "현금가 (1인)",
+            "유류할증료·세금 (1인)",
             "필요 마일리지 (1인)",
             "좌석 현황",
             "메모",
         ]
         st.dataframe(df_f_display.iloc[::-1], width="stretch", hide_index=True)
 
-    with st.expander("➕ 귀국편 모니터링 기록 추가"):
+    with st.expander("➕ 귀국편 유류할증료·마일리지 기록 추가"):
         with st.form("add_flight_log_form"):
             fl1, fl2, fl3 = st.columns(3)
             fl_date = fl1.date_input("기록일", value=today)
@@ -626,19 +735,19 @@ with tab2:
             fl_route = fl3.text_input("노선", value="로마(FCO) → 인천(ICN)")
 
             fl4, fl5, fl6, fl7 = st.columns(4)
-            fl_cabin = fl4.selectbox("좌석 유형", ["이코노미 (마일리지)", "비즈니스 (마일리지)", "이코노미 (현금)", "비즈니스 (현금)"])
-            fl_price = fl5.number_input("현금가 (KRW, 1인)", min_value=0, max_value=15000000, value=1250000, step=10000)
+            fl_cabin = fl4.selectbox("좌석 유형", ["이코노미 (마일리지)", "비즈니스 (마일리지)"])
+            fl_tax = fl5.number_input("유류할증료·세금 (KRW, 1인)", min_value=0, max_value=2000000, value=198000, step=5000)
             fl_miles = fl6.number_input("필요 마일리지 (1인)", min_value=0, max_value=500000, value=52500, step=500)
-            fl_seat = fl7.selectbox("좌석 현황", ["좌석 2석", "좌석 1석", "좌석 여유", "대기", "매진"])
+            fl_seat = fl7.selectbox("좌석 현황", ["좌석 2석", "좌석 1석", "대기", "매진"])
 
-            fl_note = st.text_input("메모", placeholder="예: 성수기 마일리지 2인 동시 발권 가능 여부")
+            fl_note = st.text_input("메모", placeholder="예: 10/2 로마→인천 성수기 유류할증료 변동 확인")
             if st.form_submit_button("💾 귀국편 기록 저장", width="stretch"):
                 db.add_return_flight_log(
                     recorded_date=fl_date.isoformat(),
                     airline=fl_airline,
                     route=fl_route,
                     cabin_class=fl_cabin,
-                    price_krw=int(fl_price),
+                    tax_surcharge_krw=int(fl_tax),
                     mileage_required=int(fl_miles),
                     seat_status=fl_seat,
                     note=fl_note,
@@ -678,7 +787,7 @@ with tab2:
     st.divider()
 
     # --- Daily Itinerary & Route Timeline ---
-    st.subheader("🗺️ 일자별 동선 타임라인")
+    st.subheader("🗺️ 일자별 동선 타임라인 (로마 → 소렌토 → 아말피 → 로마 귀국)")
     if itinerary_rows:
         df_itin = pd.DataFrame(itinerary_rows)
         df_itin["상태"] = df_itin["confirmed"].apply(lambda c: "✅ 확정" if c else "📝 예정")
@@ -689,9 +798,9 @@ with tab2:
     with st.expander("➕ 일정 항목 추가"):
         with st.form("add_itinerary_form"):
             it1, it2, it3 = st.columns(3)
-            it_date = it1.date_input("날짜", value=date(2027, 9, 24))
-            it_label = it2.text_input("일차", placeholder="예: Day 3 (금)")
-            it_city = it3.text_input("도시/구간", placeholder="예: 소렌토 (카프리)")
+            it_date = it1.date_input("날짜", value=date(2027, 9, 29))
+            it_label = it2.text_input("일차", placeholder="예: Day 8 (수)")
+            it_city = it3.text_input("도시/구간", placeholder="예: 아말피 → 로마")
             it_plan = st.text_input("주요 동선 및 계획")
             it_res = st.text_input("예약 내역 / 메모")
             it_conf = st.checkbox("확정 여부", value=False)
@@ -702,7 +811,7 @@ with tab2:
                     db.add_itinerary_item(
                         trip_date=it_date.isoformat(),
                         day_label=it_label or it_date.strftime("%m/%d"),
-                        city=it_city or "기타",
+                        city=it_city or "로마",
                         route_plan=it_plan,
                         reservation_info=it_res,
                         confirmed=it_conf,
@@ -725,7 +834,7 @@ with tab2:
         df_dining["리뷰 수"] = df_dining["review_count"].apply(lambda c: f"{c:,}건")
         df_d_display = df_dining[["city", "category", "name", "평점", "리뷰 수", "signature_menu", "note"]]
         df_d_display.columns = ["도시", "구분", "상호명", "리뷰 평점", "리뷰 수", "대표 메뉴", "메모"]
-        st.dataframe(df_d_display, use_container_width=True, hide_index=True)
+        st.dataframe(df_d_display, width="stretch", hide_index=True)
     else:
         st.info("조건에 맞는 맛집/펍 후보가 없습니다.")
 
@@ -740,7 +849,7 @@ with tab2:
             dn_reviews = dn5.number_input("리뷰 수", min_value=0, max_value=100000, value=500, step=50)
             dn_menu = dn6.text_input("대표 메뉴", placeholder="예: 생면 파스타, 티라미수")
             dn_note = st.text_input("메모 (예약/웨이팅 팁 등)")
-            if st.form_submit_button("💾 맛집·펍 추가", use_container_width=True):
+            if st.form_submit_button("💾 맛집·펍 추가", width="stretch"):
                 if not dn_name.strip():
                     st.error("상호명을 입력해 주세요.")
                 else:

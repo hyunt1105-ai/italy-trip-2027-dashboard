@@ -23,6 +23,14 @@ ALLOWED_PLATFORMS = (
     "공식 홈페이지",
 )
 EXCLUDED_PLATFORMS = {"agoda", "아고다"}
+BUDGET_CATEGORIES = (
+    "항공 (유류/세금)",
+    "숙소",
+    "교통 (열차/페리/픽업)",
+    "식비·펍",
+    "투어·입장권",
+    "기타",
+)
 
 TABLE_COLUMNS: dict[str, list[str]] = {
     "accommodations": [
@@ -37,7 +45,7 @@ TABLE_COLUMNS: dict[str, list[str]] = {
     ],
     "return_flight_logs": [
         "id", "recorded_date", "airline", "route", "cabin_class",
-        "price_krw", "mileage_required", "seat_status", "note",
+        "tax_surcharge_krw", "mileage_required", "seat_status", "note",
     ],
     "itinerary": [
         "id", "trip_date", "day_label", "city", "route_plan", "reservation_info", "confirmed",
@@ -45,13 +53,17 @@ TABLE_COLUMNS: dict[str, list[str]] = {
     "dining_spots": [
         "id", "city", "name", "category", "rating", "review_count", "signature_menu", "note",
     ],
+    "budget_items": [
+        "id", "category", "item_name", "estimated_krw", "mileage", "status", "note",
+    ],
 }
 
 INT_COLUMNS = {
     "id", "nights", "baseline_price_krw", "free_cancellation", "breakfast_included",
     "non_smoking", "no_pets", "is_airbnb", "abnb_entire_private_bath",
     "abnb_free_cancel", "abnb_guest_favorite", "abnb_near_hub",
-    "accommodation_id", "price_krw", "mileage_required", "confirmed", "review_count",
+    "accommodation_id", "price_krw", "tax_surcharge_krw", "mileage_required",
+    "confirmed", "review_count", "estimated_krw", "mileage",
 }
 FLOAT_COLUMNS = {"rating"}
 
@@ -124,6 +136,9 @@ def _parse_sheet_rows(table_name: str, values: list[list[str]]) -> list[dict[str
             continue
         padded = list(raw_row) + [""] * (len(headers) - len(raw_row))
         raw_map = dict(zip(headers, padded))
+        # Backward compatibility if sheet still has price_krw instead of tax_surcharge_krw
+        if "tax_surcharge_krw" not in raw_map and "price_krw" in raw_map:
+            raw_map["tax_surcharge_krw"] = raw_map["price_krw"]
         parsed: dict[str, Any] = {}
         for col in expected_cols:
             val = str(raw_map.get(col, "")).strip()
@@ -160,7 +175,7 @@ def _next_id(rows: list[dict[str, Any]]) -> int:
 
 
 # ---------------------------------------------------------------------------
-# Validation & Sample Data
+# Validation & Sample Data (Anonymized for Public Repo)
 # ---------------------------------------------------------------------------
 
 def _validate_platform(platform: str) -> str:
@@ -173,8 +188,8 @@ def _validate_platform(platform: str) -> str:
 def _sample_dataset() -> dict[str, list[list[Any]]]:
     """Return initial sample rows (without header) keyed by table name."""
     accommodations = [
-        [1, "로마", "Hotel Artemide (테르미니 인근)", "부킹닷컴", "모니터링", "2027-09-22", "2027-09-23", 1, 345000, 1, 1, 1, 1, 0, 0, 0, 0, 0, "", "2027-09-19", "테르미니역 도보 8분, 조식 평점 우수"],
-        [2, "로마", "Monti Boutique Apartment", "에어비앤비", "모니터링", "2027-09-22", "2027-09-23", 1, 290000, 1, 0, 1, 1, 1, 1, 1, 1, 1, "", "2027-09-17", "몬티 지구, 콜로세움·테르미니 도보권, 엘리베이터 유"],
+        [1, "로마", "Hotel Artemide (테르미니 인근)", "부킹닷컴", "모니터링", "2027-09-22", "2027-09-23", 1, 345000, 1, 1, 1, 1, 0, 0, 0, 0, 0, "", "2027-09-19", "테르미니역 도보 8분, 조식 평점 우수 (입국 1박 후보)"],
+        [2, "로마", "Monti Boutique Apartment", "에어비앤비", "모니터링", "2027-09-29", "2027-10-02", 3, 870000, 1, 0, 1, 1, 1, 1, 1, 1, 1, "", "2027-09-24", "몬티 지구, 콜로세움·테르미니 도보권 (귀국 전 3박 후보)"],
         [3, "소렌토", "Sorrento Time Guest House", "에어비앤비", "예약 확정", "2027-09-23", "2027-09-26", 3, 1030327, 1, 0, 1, 1, 1, 1, 1, 1, 1, "SAMPLE-SRT-01", "2027-09-18 15:00", "Piazza Tasso 336m, 3층 엘리베이터, ★4.98(351건)"],
         [4, "소렌토", "La Piazzetta Guest House", "부킹닷컴", "모니터링", "2027-09-23", "2027-09-26", 3, 1126338, 1, 1, 1, 1, 0, 0, 0, 0, 0, "", "2027-09-18", "부티크 B&B, 조식 포함, 목표가 ₩960,000 이하"],
         [5, "소렌토", "Maison il Conservatorio Sorrento", "호텔스닷컴", "모니터링", "2027-09-23", "2027-09-26", 3, 1271071, 1, 1, 1, 1, 0, 0, 0, 0, 0, "", "2027-09-19", "24시간 컨시어지, 엘리베이터, 조식 포함"],
@@ -187,9 +202,9 @@ def _sample_dataset() -> dict[str, list[list[Any]]]:
         [2, 1, "2026-12-01", 345000, "기준 시세"],
         [3, 1, "2026-12-15", 338000, "소폭 하락"],
         [4, 1, "2026-12-26", 332000, "연말 프로모션"],
-        [5, 2, "2026-11-15", 295000, "초기 관측"],
-        [6, 2, "2026-12-05", 290000, "기준 시세"],
-        [7, 2, "2026-12-26", 285000, "보합"],
+        [5, 2, "2026-11-15", 895000, "초기 관측 (3박)"],
+        [6, 2, "2026-12-05", 870000, "기준 시세 (3박)"],
+        [7, 2, "2026-12-26", 855000, "소폭 하락"],
         [8, 3, "2026-11-10", 1050000, "초기 관측"],
         [9, 3, "2026-12-01", 1030327, "예약 확정가 (€719)"],
         [10, 3, "2026-12-15", 1030327, "변동 없음"],
@@ -212,24 +227,26 @@ def _sample_dataset() -> dict[str, list[list[Any]]]:
         [27, 8, "2026-12-12", 1145000, "기준 시세 (€799)"],
         [28, 8, "2026-12-26", 1118000, "소폭 하락"],
     ]
+    # Return flight mileage award monitoring: 로마(FCO) -> 인천(ICN), 유류할증료 + 공항세 기준
     return_flight_logs = [
-        [1, "2026-11-15", "대한항공 (KE)", "로마(FCO) → 인천(ICN)", "이코노미 (마일리지)", 1380000, 52500, "대기", "성수기 1인 52,500마일 기준"],
-        [2, "2026-11-28", "대한항공 (KE)", "로마(FCO) → 인천(ICN)", "이코노미 (마일리지)", 1350000, 52500, "좌석 1석", "10/2 귀국편, 2인 동시 발권 모니터링"],
-        [3, "2026-12-10", "대한항공 (KE)", "런던(LHR) → 인천(ICN)", "이코노미 (마일리지)", 1420000, 52500, "좌석 2석", "비즈니스 1인 취소 후 이코노미 2인 전환 검토"],
-        [4, "2026-12-18", "대한항공 (KE)", "로마(FCO) → 인천(ICN)", "이코노미 (마일리지)", 1290000, 52500, "좌석 2석", "현금가 소폭 하락, 마일리지 좌석 오픈"],
-        [5, "2026-12-26", "대한항공 (KE)", "로마(FCO) → 인천(ICN)", "이코노미 (마일리지)", 1265000, 52500, "좌석 2석", "유류할증료 인하 반영, 발권 적기 검토"],
-        [6, "2026-12-26", "아시아나 (OZ)", "로마(FCO) → 인천(ICN)", "이코노미 (현금)", 1195000, 0, "좌석 여유", "현금 대체편 비교 기준"],
+        [1, "2026-11-15", "대한항공 (KE)", "로마(FCO) → 인천(ICN)", "이코노미 (마일리지)", 228000, 52500, "대기", "11월 유류할증료·공항세 기준 (1인, 성수기 52,500마일)"],
+        [2, "2026-12-01", "대한항공 (KE)", "로마(FCO) → 인천(ICN)", "이코노미 (마일리지)", 214000, 52500, "좌석 1석", "12월 유류할증료 소폭 인하 반영 (1인 기준)"],
+        [3, "2026-12-15", "대한항공 (KE)", "로마(FCO) → 인천(ICN)", "이코노미 (마일리지)", 209000, 52500, "좌석 2석", "2인 동시 보너스 좌석 오픈 확인"],
+        [4, "2026-12-26", "대한항공 (KE)", "로마(FCO) → 인천(ICN)", "이코노미 (마일리지)", 198000, 52500, "좌석 2석", "유류할증료 추가 인하 구간, 발권 적기 모니터링"],
     ]
+    # Itinerary: Rome -> Sorrento -> Amalfi -> Rome -> ICN (No London)
     itinerary = [
         [1, "2027-09-22", "Day 1 (수)", "로마", "인천(ICN) → 로마(FCO) 도착, 테르미니 체크인 및 야경 산책", "대한항공 KE 마일리지 2인 발권 확정 (70,000마일)", 1],
-        [2, "2027-09-23", "Day 2 (목)", "로마 → 소렌토", "로마 테르미니 → 나폴리(고속열차) → 소렌토 이동, 타소 광장 산책", "Sorrento Time Guest House 확정 (SAMPLE-SRT-01)", 1],
+        [2, "2027-09-23", "Day 2 (목)", "로마 → 소렌토", "로마 테르미니 → 나폴리(고속열차) → 소렌토 이동, 타소 광장 산책", "Sorrento Time Guest House 확정", 1],
         [3, "2027-09-24", "Day 3 (금)", "소렌토 (카프리)", "소렌토 항구 → 카프리섬 페리 당일치기 (푸른 동굴·아나카프리)", "페리 현장/사전 예매 예정", 0],
         [4, "2027-09-25", "Day 4 (토)", "소렌토", "소렌토 구시가지·마리나 그란데 여유 일정 및 레몬 농장 투어", "Sorrento Time Guest House 숙박", 1],
         [5, "2027-09-26", "Day 5 (일)", "소렌토 → 아말피", "소렌토 → 아말피 페리 이동(결항 시 광역버스), 두오모 광장 탐방", "D'Amalfi Hospitality / Casa Palladino 중복 확정(택1)", 1],
         [6, "2027-09-27", "Day 6 (월)", "아말피 (포지타노)", "아말피 → 포지타노 페리 당일치기, 스피아지아 그란데 & 절벽 뷰 카페", "페리 티켓 사전 예매 예정", 0],
         [7, "2027-09-28", "Day 7 (화)", "아말피 (라벨로)", "아말피 → 라벨로(버스/택시), 빌라 침브로네·빌라 루폴로 정원", "빌라 침브로네 입장권 현장 구매", 0],
-        [8, "2027-09-29", "Day 8 (수)", "아말피 → 이동", "아말피 → 나폴리 공항(NAP) 전용 픽업 차량(4.5시간 전 출발)", "전용 픽업 차량 사전 예약 필요", 0],
-        [9, "2027-10-02", "Day 11 (토)", "귀국", "유럽(로마/런던) → 인천(ICN) 귀국편 탑승", "귀국편 마일리지/현금 모니터링 중", 0],
+        [8, "2027-09-29", "Day 8 (수)", "아말피 → 로마", "아말피 → 살레르노/나폴리 이동 → 고속열차로 로마 테르미니 복귀", "로마 복귀 숙소(3박) 예약 예정", 0],
+        [9, "2027-09-30", "Day 9 (목)", "로마", "바티칸 박물관 · 성 베드로 대성당 · 천사의 성 투어", "바티칸 입장권 60일 전 예약 필요", 0],
+        [10, "2027-10-01", "Day 10 (금)", "로마", "콜로세움 · 포로 로마노 · 트라스테베레 저녁 & 기념품 쇼핑", "콜로세움 통합권 사전 예매 예정", 0],
+        [11, "2027-10-02", "Day 11 (토)", "로마 → 귀국", "로마 피우미치노 공항(FCO) → 인천(ICN) 대한항공 마일리지 귀국", "귀국편 유류할증료·보너스 좌석 모니터링 중", 0],
     ]
     dining_spots = [
         [1, "로마", "Roscioli Salumeria con Cucina", "식당", 4.7, 5420, "카르보나라, 부라타 치즈", "최소 1개월 전 온라인 예약 필수"],
@@ -243,12 +260,23 @@ def _sample_dataset() -> dict[str, list[list[Any]]]:
         [9, "아말피", "L'Abside", "식당", 4.6, 1120, "스칼로피네, 아말피 레몬 파스타", "조용한 광장, 점심 식사 추천"],
         [10, "아말피", "Gerry's Pub", "펍", 4.5, 740, "로컬 에일, 아페롤 스프리츠", "아말피 저녁 가볍게 한잔하기 좋은 펍"],
     ]
+    budget_items = [
+        [1, "항공 (유류/세금)", "출국편 ICN→FCO 유류할증료·세금 (2인)", 340000, 70000, "확정", "대한항공 이코노미 2인 발권 완료 (비즈니스 승급 시 125,000마일)"],
+        [2, "항공 (유류/세금)", "귀국편 FCO→ICN 유류할증료·세금 (2인 예상)", 396000, 105000, "예상", "성수기 이코노미 1인 52,500마일 + 유류할증료·세금 약 ₩198,000×2"],
+        [3, "숙소", "로마 숙소 (입국 1박 + 귀국 전 3박, 총 4박 예상)", 1200000, 0, "예상", "테르미니/몬티 지구 기준 박당 약 ₩300,000"],
+        [4, "숙소", "소렌토 숙소 (9/23~9/26, 3박 확정)", 1064719, 0, "확정", "Sorrento Time €719 + 현장 도시세 €24 포함"],
+        [5, "숙소", "아말피 숙소 (9/26~9/29, 3박 확정 택1)", 837831, 0, "확정", "D'Amalfi Hospitality 기준 (Casa Palladino 선택 시 약 ₩928,000)"],
+        [6, "교통 (열차/페리/픽업)", "이탈리아 고속열차·페리·공항철도 (2인)", 480000, 0, "예상", "로마↔나폴리/살레르노 왕복, 소렌토-카프리-아말피-포지타노 페리"],
+        [7, "식비·펍", "10박 11일 식비·카페·펍 (2인, 일 €140 기준)", 2000000, 0, "예상", "조식 포함 숙소 활용 시 절감 가능"],
+        [8, "투어·입장권", "바티칸·콜로세움·빌라 침브로네 등 (2인)", 350000, 0, "예상", "사전 온라인 예매 수수료 포함"],
+    ]
     return {
         "accommodations": accommodations,
         "accommodation_prices": accommodation_prices,
         "return_flight_logs": return_flight_logs,
         "itinerary": itinerary,
         "dining_spots": dining_spots,
+        "budget_items": budget_items,
     }
 
 
@@ -311,7 +339,7 @@ def init_db(db_path: Path = DB_PATH) -> None:
                 airline TEXT NOT NULL,
                 route TEXT NOT NULL,
                 cabin_class TEXT NOT NULL,
-                price_krw INTEGER NOT NULL,
+                tax_surcharge_krw INTEGER NOT NULL,
                 mileage_required INTEGER NOT NULL DEFAULT 0,
                 seat_status TEXT NOT NULL DEFAULT '좌석 있음',
                 note TEXT DEFAULT ''
@@ -337,12 +365,21 @@ def init_db(db_path: Path = DB_PATH) -> None:
                 signature_menu TEXT DEFAULT '',
                 note TEXT DEFAULT ''
             );
+
+            CREATE TABLE IF NOT EXISTS budget_items (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                category TEXT NOT NULL,
+                item_name TEXT NOT NULL,
+                estimated_krw INTEGER NOT NULL DEFAULT 0,
+                mileage INTEGER NOT NULL DEFAULT 0,
+                status TEXT NOT NULL DEFAULT '예상',
+                note TEXT DEFAULT ''
+            );
             """
         )
 
-        count = conn.execute("SELECT COUNT(*) FROM accommodations").fetchone()[0]
-        if count == 0:
-            sample = _sample_dataset()
+        sample = _sample_dataset()
+        if conn.execute("SELECT COUNT(*) FROM accommodations").fetchone()[0] == 0:
             for tbl, rows in sample.items():
                 cols = TABLE_COLUMNS[tbl]
                 placeholders = ", ".join(["?"] * len(cols))
@@ -350,10 +387,17 @@ def init_db(db_path: Path = DB_PATH) -> None:
                     f"INSERT INTO {tbl} ({', '.join(cols)}) VALUES ({placeholders})",
                     rows,
                 )
+        elif conn.execute("SELECT COUNT(*) FROM budget_items").fetchone()[0] == 0:
+            cols = TABLE_COLUMNS["budget_items"]
+            placeholders = ", ".join(["?"] * len(cols))
+            conn.executemany(
+                f"INSERT INTO budget_items ({', '.join(cols)}) VALUES ({placeholders})",
+                sample["budget_items"],
+            )
 
 
 def _init_gsheets() -> None:
-    """Ensure all 5 worksheets exist in Google Sheets and seed sample data if empty."""
+    """Ensure all 6 worksheets exist in Google Sheets and seed sample data if empty."""
     ss = _get_spreadsheet()
     existing_titles = {ws.title for ws in ss.worksheets()}
     sample = _sample_dataset()
@@ -701,7 +745,7 @@ def add_return_flight_log(
     airline: str,
     route: str,
     cabin_class: str,
-    price_krw: int,
+    tax_surcharge_krw: int,
     mileage_required: int,
     seat_status: str,
     note: str = "",
@@ -717,7 +761,7 @@ def add_return_flight_log(
                 airline.strip(),
                 route.strip(),
                 cabin_class.strip(),
-                int(price_krw),
+                int(tax_surcharge_krw),
                 int(mileage_required),
                 seat_status.strip(),
                 note.strip(),
@@ -731,7 +775,8 @@ def add_return_flight_log(
         conn.execute(
             """
             INSERT INTO return_flight_logs (
-                recorded_date, airline, route, cabin_class, price_krw, mileage_required, seat_status, note
+                recorded_date, airline, route, cabin_class, tax_surcharge_krw,
+                mileage_required, seat_status, note
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
@@ -739,7 +784,7 @@ def add_return_flight_log(
                 airline.strip(),
                 route.strip(),
                 cabin_class.strip(),
-                int(price_krw),
+                int(tax_surcharge_krw),
                 int(mileage_required),
                 seat_status.strip(),
                 note.strip(),
@@ -877,4 +922,105 @@ def add_dining_spot(
                 signature_menu.strip(),
                 note.strip(),
             ),
+        )
+
+
+def fetch_budget_items(db_path: Path = DB_PATH) -> list[dict[str, Any]]:
+    if is_cloud_backend():
+        rows = _read_gsheet_table("budget_items")
+        rows.sort(key=lambda r: int(r["id"]))
+        return rows
+
+    with get_connection(db_path) as conn:
+        rows = conn.execute("SELECT * FROM budget_items ORDER BY id ASC").fetchall()
+        return [dict(r) for r in rows]
+
+
+def add_budget_item(
+    *,
+    category: str,
+    item_name: str,
+    estimated_krw: int,
+    mileage: int,
+    status: str,
+    note: str = "",
+    db_path: Path = DB_PATH,
+) -> None:
+    if is_cloud_backend():
+        ss = _get_spreadsheet()
+        next_id = _next_id(_read_gsheet_table("budget_items"))
+        ss.worksheet("budget_items").append_row(
+            [
+                next_id,
+                category.strip(),
+                item_name.strip(),
+                int(estimated_krw),
+                int(mileage),
+                status.strip(),
+                note.strip(),
+            ],
+            value_input_option="USER_ENTERED",
+        )
+        _clear_gsheets_cache()
+        return
+
+    with get_connection(db_path) as conn:
+        conn.execute(
+            """
+            INSERT INTO budget_items (category, item_name, estimated_krw, mileage, status, note)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (
+                category.strip(),
+                item_name.strip(),
+                int(estimated_krw),
+                int(mileage),
+                status.strip(),
+                note.strip(),
+            ),
+        )
+
+
+def update_budget_item(
+    item_id: int,
+    *,
+    estimated_krw: int,
+    mileage: int,
+    status: str,
+    note: str = "",
+    db_path: Path = DB_PATH,
+) -> None:
+    if is_cloud_backend():
+        ss = _get_spreadsheet()
+        ws = ss.worksheet("budget_items")
+        all_vals = ws.get_all_values()
+        if not all_vals:
+            return
+        headers = all_vals[0]
+        for idx, raw in enumerate(all_vals[1:], start=2):
+            if raw and str(raw[0]).strip() == str(int(item_id)):
+                padded = list(raw) + [""] * (len(headers) - len(raw))
+                existing = dict(zip(headers, padded))
+                existing.update(
+                    {
+                        "estimated_krw": int(estimated_krw),
+                        "mileage": int(mileage),
+                        "status": status.strip(),
+                        "note": note.strip(),
+                    }
+                )
+                updated = [existing.get(col, "") for col in TABLE_COLUMNS["budget_items"]]
+                ws.update(f"A{idx}:G{idx}", [updated], value_input_option="USER_ENTERED")
+                _clear_gsheets_cache()
+                return
+        return
+
+    with get_connection(db_path) as conn:
+        conn.execute(
+            """
+            UPDATE budget_items
+            SET estimated_krw = ?, mileage = ?, status = ?, note = ?
+            WHERE id = ?
+            """,
+            (int(estimated_krw), int(mileage), status.strip(), note.strip(), int(item_id)),
         )
