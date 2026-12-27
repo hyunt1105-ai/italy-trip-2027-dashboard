@@ -31,6 +31,13 @@ BUDGET_CATEGORIES = (
     "투어·입장권",
     "기타",
 )
+PREP_CATEGORIES = (
+    "숙소·항공 마감",
+    "사전예약·입장권",
+    "교통 예매",
+    "맛집 예약",
+    "행정·결제·통신",
+)
 
 TABLE_COLUMNS: dict[str, list[str]] = {
     "accommodations": [
@@ -56,6 +63,9 @@ TABLE_COLUMNS: dict[str, list[str]] = {
     ],
     "budget_items": [
         "id", "category", "item_name", "estimated_krw", "mileage", "status", "note",
+    ],
+    "prep_tasks": [
+        "id", "due_date", "category", "task_name", "priority", "status", "action_url", "note",
     ],
 }
 
@@ -355,6 +365,21 @@ def _sample_dataset() -> dict[str, list[list[Any]]]:
         [7, "식비·펍", "10박 11일 식비·카페·펍 (2인, 일 €140 기준)", 2000000, 0, "예상", "조식 포함 숙소 활용 시 절감 가능"],
         [8, "투어·입장권", "바티칸·콜로세움·빌라 침브로네 등 (2인)", 350000, 0, "예상", "사전 온라인 예매 수수료 포함"],
     ]
+    prep_tasks = [
+        [1, "2027-01-15", "숙소·항공 마감", "대한항공 마일리지 부족분 확보 & 귀국편(FCO→ICN) 2인 발권", "필수", "진행중", "https://www.koreanair.com/", "유류할증료·보너스 좌석 모니터링 후 발권 완료"],
+        [2, "2027-03-31", "숙소·항공 마감", "로마 미정 숙소 예약 (입국 9/22 1박 + 귀국 전 9/29~10/2 3박)", "필수", "미완료", "https://www.booking.com/", "테르미니/몬티 지구, 무료취소·금연·아고다 제외"],
+        [3, "2027-06-01", "교통 예매", "이탈리아 고속열차 얼리버드 예매 (로마↔나폴리/살레르노)", "필수", "미완료", "https://www.trenitalia.com/en.html", "출발 3~4개월 전 오픈 시 Super Economy 특가 예매 (Italo와 비교)"],
+        [4, "2027-07-15", "행정·결제·통신", "여권 유효기간 확인 (귀국일 기준 6개월+ 권장) & EU ETIAS 신청 여부 확인", "필수", "미완료", "https://travel-europe.europa.eu/etias_en", "2027년 시행 시 온라인 사전 승인 필수 (1인 €7)"],
+        [5, "2027-07-20", "교통 예매", "남부 해안 페리 예매 (소렌토↔카프리, 소렌토→아말피, 아말피↔포지타노)", "필수", "미완료", "https://www.travelmar.it/en/", "대형 캐리어 수하물 티켓 별도 추가 · 기상 결항 대비 SITA 버스 확인"],
+        [6, "2027-07-31", "사전예약·입장권", "바티칸 박물관 & 시스티나 성당 공식 티켓 예매 (방문 60일 전 오픈)", "필수", "미완료", "https://tickets.museivaticani.va/", "9/30 방문 기준 60일 전 정각 오픈 즉시 예매 (대행사 대비 1/3 가격)"],
+        [7, "2027-08-01", "맛집 예약", "로마 Roscioli Salumeria con Cucina 온라인 사전 예약", "필수", "미완료", "https://salumeriaroscioli.com/en/pages/prenota", "최소 1~2개월 전 예약 필수, 카르보나라·부라타"],
+        [8, "2027-08-15", "맛집 예약", "소렌토 Trattoria dei Mori / Bagni Delfino & 아말피 Da Gemma 예약", "필수", "미완료", "https://trattoria.trattoriadagemma.com/booking/", "석양 테라스석(Bagni Delfino) 및 Da Gemma 온라인 예약 확정"],
+        [9, "2027-09-01", "사전예약·입장권", "콜로세움 · 포로 로마노 · 팔라티노 공식 티켓 예매 (방문 30일 전 오픈)", "필수", "미완료", "https://ticketing.colosseo.it/", "10/1 방문 기준 30일 전 오픈, 실명제(여권 원본 지참 필수)"],
+        [10, "2027-09-10", "숙소·항공 마감", "소렌토 Sorrento Time Guest House 결제 승인 확인", "필수", "미완료", "https://www.airbnb.co.kr/", "Amex 카드 자동 결제 확인 (무료취소 마감 9/18 15:00)"],
+        [11, "2027-09-13", "숙소·항공 마감", "아말피 Casa Palladino 결제 확인 및 D'Amalfi와 최종 택1 결정", "필수", "미완료", "https://www.hotels.com/", "D'Amalfi 무료취소 마감(9/19 10:00) 전 반드시 1곳 취소!"],
+        [12, "2027-09-15", "행정·결제·통신", "유럽 eSIM 구매·설치, 해외결제 카드(Visa/Master) & 유로 현금 €250 환전", "필수", "미완료", "https://www.google.com/maps", "현장 도시세(소렌토€24+아말피€18+로마€48+) 소액권 현금 + 오프라인 지도 저장"],
+        [13, "2027-09-15", "행정·결제·통신", "해외 여행자 보험 가입 (휴대품·항공지연·의료비 보장)", "권장", "미완료", "https://www.kakaopay.com/", "출발 1주 전 2인 일괄 가입"],
+    ]
     return {
         "accommodations": accommodations,
         "accommodation_prices": accommodation_prices,
@@ -362,6 +387,7 @@ def _sample_dataset() -> dict[str, list[list[Any]]]:
         "itinerary": itinerary,
         "dining_spots": dining_spots,
         "budget_items": budget_items,
+        "prep_tasks": prep_tasks,
     }
 
 
@@ -463,6 +489,17 @@ def init_db(db_path: Path = DB_PATH) -> None:
                 status TEXT NOT NULL DEFAULT '예상',
                 note TEXT DEFAULT ''
             );
+
+            CREATE TABLE IF NOT EXISTS prep_tasks (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                due_date TEXT NOT NULL,
+                category TEXT NOT NULL,
+                task_name TEXT NOT NULL,
+                priority TEXT NOT NULL DEFAULT '필수',
+                status TEXT NOT NULL DEFAULT '미완료',
+                action_url TEXT DEFAULT '',
+                note TEXT DEFAULT ''
+            );
             """
         )
 
@@ -475,13 +512,15 @@ def init_db(db_path: Path = DB_PATH) -> None:
                     f"INSERT INTO {tbl} ({', '.join(cols)}) VALUES ({placeholders})",
                     rows,
                 )
-        elif conn.execute("SELECT COUNT(*) FROM budget_items").fetchone()[0] == 0:
-            cols = TABLE_COLUMNS["budget_items"]
-            placeholders = ", ".join(["?"] * len(cols))
-            conn.executemany(
-                f"INSERT INTO budget_items ({', '.join(cols)}) VALUES ({placeholders})",
-                sample["budget_items"],
-            )
+        else:
+            for extra_tbl in ("budget_items", "prep_tasks"):
+                if conn.execute(f"SELECT COUNT(*) FROM {extra_tbl}").fetchone()[0] == 0:
+                    cols = TABLE_COLUMNS[extra_tbl]
+                    placeholders = ", ".join(["?"] * len(cols))
+                    conn.executemany(
+                        f"INSERT INTO {extra_tbl} ({', '.join(cols)}) VALUES ({placeholders})",
+                        sample[extra_tbl],
+                    )
 
 
 def _init_gsheets() -> None:
@@ -1140,4 +1179,110 @@ def update_budget_item(
             WHERE id = ?
             """,
             (int(estimated_krw), int(mileage), status.strip(), note.strip(), int(item_id)),
+        )
+
+
+def fetch_prep_tasks(db_path: Path = DB_PATH) -> list[dict[str, Any]]:
+    if is_cloud_backend():
+        rows = _read_gsheet_table("prep_tasks")
+    else:
+        with get_connection(db_path) as conn:
+            rows = [
+                dict(r)
+                for r in conn.execute("SELECT * FROM prep_tasks ORDER BY due_date ASC, id ASC").fetchall()
+            ]
+    rows.sort(key=lambda r: (str(r.get("due_date", "")), int(r.get("id", 0) or 0)))
+    return rows
+
+
+def add_prep_task(
+    *,
+    due_date: str,
+    category: str,
+    task_name: str,
+    priority: str = "필수",
+    status: str = "미완료",
+    action_url: str = "",
+    note: str = "",
+    db_path: Path = DB_PATH,
+) -> None:
+    if is_cloud_backend():
+        ss = _get_spreadsheet()
+        next_id = _next_id(_read_gsheet_table("prep_tasks"))
+        ss.worksheet("prep_tasks").append_row(
+            [
+                next_id,
+                due_date,
+                category.strip(),
+                task_name.strip(),
+                priority.strip(),
+                status.strip(),
+                action_url.strip(),
+                note.strip(),
+            ],
+            value_input_option="USER_ENTERED",
+        )
+        _clear_gsheets_cache()
+        return
+
+    with get_connection(db_path) as conn:
+        conn.execute(
+            """
+            INSERT INTO prep_tasks (due_date, category, task_name, priority, status, action_url, note)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                due_date,
+                category.strip(),
+                task_name.strip(),
+                priority.strip(),
+                status.strip(),
+                action_url.strip(),
+                note.strip(),
+            ),
+        )
+
+
+def update_prep_task(
+    task_id: int,
+    *,
+    status: str,
+    due_date: str,
+    action_url: str = "",
+    note: str = "",
+    db_path: Path = DB_PATH,
+) -> None:
+    if is_cloud_backend():
+        ss = _get_spreadsheet()
+        ws = ss.worksheet("prep_tasks")
+        all_vals = ws.get_all_values()
+        if not all_vals:
+            return
+        headers = all_vals[0]
+        for idx, raw in enumerate(all_vals[1:], start=2):
+            if raw and str(raw[0]).strip() == str(int(task_id)):
+                padded = list(raw) + [""] * (len(headers) - len(raw))
+                existing = dict(zip(headers, padded))
+                existing.update(
+                    {
+                        "status": status.strip(),
+                        "due_date": due_date.strip(),
+                        "action_url": action_url.strip(),
+                        "note": note.strip(),
+                    }
+                )
+                updated = [existing.get(col, "") for col in TABLE_COLUMNS["prep_tasks"]]
+                ws.update(f"A{idx}:H{idx}", [updated], value_input_option="USER_ENTERED")
+                _clear_gsheets_cache()
+                return
+        return
+
+    with get_connection(db_path) as conn:
+        conn.execute(
+            """
+            UPDATE prep_tasks
+            SET status = ?, due_date = ?, action_url = ?, note = ?
+            WHERE id = ?
+            """,
+            (status.strip(), due_date.strip(), action_url.strip(), note.strip(), int(task_id)),
         )

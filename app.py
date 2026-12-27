@@ -224,7 +224,9 @@ st.divider()
 # ---------------------------------------------------------------------------
 # Main Tabs
 # ---------------------------------------------------------------------------
-tab1, tab2 = st.tabs(["🏨 숙소 모니터링", "✈️ 항공권 · 전체 견적 & 일정"])
+tab1, tab2, tab3 = st.tabs(
+    ["🏨 숙소 모니터링", "✈️ 항공권 · 전체 견적 & 일정", "✅ 준비 체크리스트 & 필수 가이드"]
+)
 
 # ===========================================================================
 # TAB 1: 숙소 모니터링
@@ -1059,3 +1061,214 @@ with tab2:
                     )
                     st.success(f"'{dn_name}'이(가) 후보 리스트에 추가되었습니다.")
                     st.rerun()
+
+# ===========================================================================
+# TAB 3: 준비 체크리스트 & 필수 가이드 (후속 업무 원클릭 연계)
+# ===========================================================================
+with tab3:
+    import urllib.parse
+
+    st.subheader("✅ 사전 예약 · 출발 준비 체크리스트 (후속 업무 바로가기)")
+    st.caption(
+        "각 항목의 **🔗 바로 처리하기**로 공식 예약·신청 페이지에 직행하고, "
+        "**📅 캘린더 등록**을 눌러 Google 캘린더에 마감 알림을 바로 추가할 수 있습니다."
+    )
+
+    prep_tasks = db.fetch_prep_tasks()
+    total_tasks = len(prep_tasks)
+    done_tasks = sum(1 for t in prep_tasks if t.get("status") == "완료")
+    open_required = [
+        t for t in prep_tasks if t.get("status") != "완료" and t.get("priority") == "필수"
+    ]
+    next_due = next((t for t in prep_tasks if t.get("status") != "완료"), None)
+
+    p1, p2, p3 = st.columns(3)
+    p1.metric("전체 준비 진행률", f"{done_tasks} / {total_tasks}건", delta=f"{int(done_tasks / total_tasks * 100) if total_tasks else 0}% 완료", delta_color="off")
+    p2.metric("남은 필수 업무", f"{len(open_required)}건", delta="사전예약·마감 중심", delta_color="off")
+    if next_due:
+        p3.metric("다음 주요 마감일", str(next_due["due_date"]), delta=str(next_due["task_name"])[:28], delta_color="off")
+    else:
+        p3.metric("다음 주요 마감일", "모두 완료!", delta="출발 준비 끝", delta_color="off")
+
+    if total_tasks:
+        st.progress(done_tasks / total_tasks)
+
+    pf1, pf2 = st.columns([2, 2])
+    sel_prep_cat = pf1.selectbox("카테고리 필터", ["전체", *db.PREP_CATEGORIES], key="prep_cat_filter")
+    only_incomplete = pf2.checkbox("미완료 / 진행중 항목만 보기", value=False, key="prep_only_open")
+
+    filtered_tasks = []
+    for t in prep_tasks:
+        if sel_prep_cat != "전체" and t.get("category") != sel_prep_cat:
+            continue
+        if only_incomplete and t.get("status") == "완료":
+            continue
+        filtered_tasks.append(t)
+
+    def _build_gcal_url(task_row: dict) -> str:
+        due_str = str(task_row.get("due_date", "")).replace("-", "")
+        if len(due_str) != 8 or not due_str.isdigit():
+            due_str = "20270901"
+        title = f"[이탈리아 여행] {task_row.get('task_name', '')}"
+        details = f"{task_row.get('note', '')}\n링크: {task_row.get('action_url', '')}".strip()
+        params = urllib.parse.urlencode(
+            {
+                "action": "TEMPLATE",
+                "text": title,
+                "dates": f"{due_str}/{due_str}",
+                "details": details,
+            }
+        )
+        return f"https://calendar.google.com/calendar/render?{params}"
+
+    def _calc_due_dday(due_str: str) -> str:
+        try:
+            y, m, d = [int(x) for x in str(due_str).split("-")[:3]]
+            diff = (date(y, m, d) - today).days
+            if diff > 0:
+                return f"D-{diff}"
+            if diff == 0:
+                return "D-Day"
+            return f"D+{abs(diff)}"
+        except Exception:
+            return "-"
+
+    if filtered_tasks:
+        task_display_rows = []
+        for t in filtered_tasks:
+            st_val = str(t.get("status", "미완료"))
+            st_badge = "✅ 완료" if st_val == "완료" else ("🔄 진행중" if st_val == "진행중" else "⬜ 미완료")
+            pr_val = str(t.get("priority", "필수"))
+            pr_badge = "🔴 필수" if pr_val == "필수" else "🟡 권장"
+            task_display_rows.append(
+                {
+                    "목표 마감일": t.get("due_date", ""),
+                    "D-Day": _calc_due_dday(t.get("due_date", "")),
+                    "중요도": pr_badge,
+                    "카테고리": t.get("category", ""),
+                    "할 일": t.get("task_name", ""),
+                    "상태": st_badge,
+                    "바로 처리": t.get("action_url", ""),
+                    "캘린더 알림": _build_gcal_url(t),
+                    "메모": t.get("note", ""),
+                }
+            )
+        st.dataframe(
+            pd.DataFrame(task_display_rows),
+            width="stretch",
+            hide_index=True,
+            column_config={
+                "바로 처리": st.column_config.LinkColumn("바로 처리", display_text="🔗 바로 처리하기"),
+                "캘린더 알림": st.column_config.LinkColumn("캘린더 알림", display_text="📅 캘린더 등록"),
+            },
+        )
+    else:
+        st.info("표시할 준비 항목이 없습니다.")
+
+    tf1, tf2 = st.columns(2)
+    with tf1:
+        with st.expander("✏️ 할 일 상태 변경 (완료 체크 / 마감일·메모 수정)"):
+            if prep_tasks:
+                t_map = {f"[{t['due_date']}] {t['task_name']} ({t['status']})": t for t in prep_tasks}
+                sel_t_label = st.selectbox("대상 할 일 선택", list(t_map.keys()))
+                sel_t = t_map[sel_t_label]
+                with st.form("update_prep_task_form"):
+                    ut1, ut2 = st.columns(2)
+                    st_opts = ["미완료", "진행중", "완료"]
+                    ut_status = ut1.selectbox(
+                        "진행 상태",
+                        st_opts,
+                        index=st_opts.index(sel_t["status"]) if sel_t["status"] in st_opts else 0,
+                    )
+                    ut_due = ut2.text_input("목표 마감일 (YYYY-MM-DD)", value=str(sel_t["due_date"]))
+                    ut_url = st.text_input("바로가기 링크 URL", value=str(sel_t.get("action_url", "")))
+                    ut_note = st.text_input("메모", value=str(sel_t.get("note", "")))
+                    if st.form_submit_button("💾 상태 업데이트", width="stretch"):
+                        db.update_prep_task(
+                            sel_t["id"],
+                            status=ut_status,
+                            due_date=ut_due,
+                            action_url=ut_url,
+                            note=ut_note,
+                        )
+                        st.success("할 일 상태가 업데이트되었습니다.")
+                        st.rerun()
+
+    with tf2:
+        with st.expander("➕ 새 준비 항목 추가"):
+            with st.form("add_prep_task_form"):
+                nt1, nt2, nt3 = st.columns(3)
+                nt_due = nt1.date_input("목표 마감일", value=date(2027, 8, 1))
+                nt_cat = nt2.selectbox("카테고리", list(db.PREP_CATEGORIES), key="new_prep_cat")
+                nt_prio = nt3.selectbox("중요도", ["필수", "권장"], key="new_prep_prio")
+                nt_name = st.text_input("할 일 내용", placeholder="예: 보르게세 미술관 티켓 예매")
+                nt_url = st.text_input("바로가기 URL (선택)", placeholder="https://...")
+                nt_note = st.text_input("메모 (선택)", key="new_prep_note")
+                if st.form_submit_button("💾 할 일 추가", width="stretch"):
+                    if not nt_name.strip():
+                        st.error("할 일 내용을 입력해 주세요.")
+                    else:
+                        db.add_prep_task(
+                            due_date=nt_due.isoformat(),
+                            category=nt_cat,
+                            task_name=nt_name,
+                            priority=nt_prio,
+                            status="미완료",
+                            action_url=nt_url,
+                            note=nt_note,
+                        )
+                        st.success("새 준비 항목이 추가되었습니다.")
+                        st.rerun()
+
+    st.divider()
+
+    # --- Essential Southern Italy Traveler Guide ---
+    st.subheader("🧭 이탈리아 남부·로마 여행자 필수 실전 가이드")
+    g1, g2 = st.columns(2)
+    with g1:
+        with st.container(border=True):
+            st.markdown("#### 💶 현장 도시세·현금 & 카드 결제 팁")
+            st.markdown(
+                f"""
+                - **현장 도시세(City Tax) 현금 준비** (숙박비와 별도 현장 EUR 결제):
+                  - 소렌토 3박(2인): **€24** (약 {fmt_krw(24 * eur_krw_rate)})
+                  - 아말피 3박(2인): **€18** (약 {fmt_krw(18 * eur_krw_rate)})
+                  - 로마 4박(2인, 3~4성급 기준): **€48~€60** (약 {fmt_krw(54 * eur_krw_rate)})
+                - **권장 현금 환전액**: 소액권(€5·€10·€20) 위주 **€250~€300** (약 {fmt_krw(275 * eur_krw_rate)})
+                - **카드 주의**: 이탈리아 소규모 식당·카페는 **Amex 거절**이 잦으므로 **Visa/Mastercard(트래블월렛·트래블로그 등)**를 주 결제로 챙기세요.
+                """
+            )
+
+        with st.container(border=True):
+            st.markdown("#### 🚆 핵심 이동·교통 플랜B")
+            st.markdown(
+                """
+                - **로마 FCO 공항 ↔ 테르미니역**: 레오나르도 익스프레스(32분, €14) 또는 **흰색 공식 택시 시내 고정요금 €55** (호객행위 사설 택시 절대 금지).
+                - **나폴리 중앙역 ↔ 소렌토**: 사철(Circumvesuviana)은 혼잡·소매치기 주의. 캐리어가 크다면 **Campania Express 급행** 또는 전용 픽업 권장.
+                - **소렌토 ↔ 아말피·포지타노 페리**: 대형 캐리어는 **수하물 티켓 별도 구매** 필요. 강풍 결항 시 **SITA 광역버스** 또는 택시로 즉시 전환.
+                """
+            )
+
+    with g2:
+        with st.container(border=True):
+            st.markdown("#### 🛡️ 안전·복장·식당 매너 체크")
+            st.markdown(
+                """
+                - **소매치기 주의 구간**: 로마 테르미니역, 지하철, 콜로세움 주변, 나폴리 중앙역. 크로스백 앞쪽 착용 + 스마트폰 스트랩 강력 권장.
+                - **성당 복장 규정**: 바티칸(성 베드로 대성당)·아말피 두오모는 **어깨·무릎 노출 시 입장 불가** (얇은 스카프/가디건 지참).
+                - **식당 매너**: 영수증의 **`Coperto`(자릿세, 1인 €2~4)**는 정상 요금이며 별도 팁은 의무가 아닙니다. 물 주문 시 **`Naturale`(생수)** / **`Frizzante`(탄산수)**를 구분해 말씀하세요.
+                - **전압/통신**: 230V(이탈리아 3구 콘센트용 멀티어댑터 1~2개 권장) · 아말피 해안 터널 구간 대비 **구글 맵 오프라인 지도** 미리 다운로드.
+                """
+            )
+
+        with st.container(border=True):
+            st.markdown("#### 🆘 현지 긴급 연락처")
+            st.markdown(
+                """
+                - **유럽 통합 긴급전화 (경찰·구급·소방)**: `112`
+                - **주이탈리아 대한민국 대사관 (로마)**: `+39 06 802461`
+                - **대사관 긴급연락처 (사건·사고 24시간)**: `+39 335 185 0499`
+                - **외교부 영사콜센터 (한국)**: `+82 2 3210 0404`
+                - **여권 사본·예약 바우처**: Google Drive 오프라인 저장 + 종이 사본 1부 분리 보관 권장
+                """
+            )
