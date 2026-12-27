@@ -945,19 +945,76 @@ with tab2:
     st.divider()
 
     # --- Dining & Pub Candidates (Sorted by Rating) ---
-    st.subheader("🍝 맛집 · 펍 후보 리스트 (리뷰 평점순)")
-    df_col1, df_col2 = st.columns(2)
+    st.subheader("🍝 맛집 · 펍 후보 리스트 (리뷰 평점순 · 예약/지도 링크)")
+    df_col1, df_col2, df_col3 = st.columns([2, 2, 2])
     d_city = df_col1.selectbox("도시 필터", ["전체", *db.ALLOWED_CITIES], key="dining_city")
     d_cat = df_col2.selectbox("카테고리 필터", ["전체", "식당", "펍", "카페"], key="dining_cat")
+    d_only_res = df_col3.checkbox("🔴 예약 필수 / 🟡 권장만 보기", value=False, key="dining_only_res")
 
     dining_rows = db.fetch_dining_spots(city=d_city, category=d_cat)
+    if d_only_res:
+        dining_rows = [
+            r for r in dining_rows
+            if "필수" in str(r.get("reservation_status", "")) or "권장" in str(r.get("reservation_status", ""))
+        ]
+
+    def _fmt_res_badge(status: str) -> str:
+        s = str(status or "워크인").strip()
+        if "필수" in s:
+            return f"🔴 {s}"
+        if "권장" in s:
+            return f"🟡 {s}"
+        if "불가" in s:
+            return f"🟠 {s}"
+        return f"🟢 {s}"
+
     if dining_rows:
         df_dining = pd.DataFrame(dining_rows)
-        df_dining["평점"] = df_dining["rating"].apply(lambda r: f"★ {r:.1f}")
-        df_dining["리뷰 수"] = df_dining["review_count"].apply(lambda c: f"{c:,}건")
-        df_d_display = df_dining[["city", "category", "name", "평점", "리뷰 수", "signature_menu", "note"]]
-        df_d_display.columns = ["도시", "구분", "상호명", "리뷰 평점", "리뷰 수", "대표 메뉴", "메모"]
-        st.dataframe(df_d_display, width="stretch", hide_index=True)
+        for col in ("reservation_status", "reservation_url", "google_maps_url"):
+            if col not in df_dining.columns:
+                df_dining[col] = ""
+        df_dining["평점"] = df_dining["rating"].apply(lambda r: f"★ {float(r):.1f}")
+        df_dining["리뷰 수"] = df_dining["review_count"].apply(lambda c: f"{int(c):,}건")
+        df_dining["예약 여부"] = df_dining["reservation_status"].apply(_fmt_res_badge)
+        df_d_display = df_dining[
+            [
+                "city",
+                "category",
+                "name",
+                "예약 여부",
+                "평점",
+                "리뷰 수",
+                "signature_menu",
+                "reservation_url",
+                "google_maps_url",
+                "note",
+            ]
+        ].copy()
+        df_d_display.columns = [
+            "도시",
+            "구분",
+            "상호명",
+            "예약 여부",
+            "리뷰 평점",
+            "리뷰 수",
+            "대표 메뉴",
+            "예약/공식 링크",
+            "구글 맵",
+            "메모",
+        ]
+        st.dataframe(
+            df_d_display,
+            width="stretch",
+            hide_index=True,
+            column_config={
+                "예약/공식 링크": st.column_config.LinkColumn(
+                    "예약/공식 링크", display_text="🔗 예약·사이트"
+                ),
+                "구글 맵": st.column_config.LinkColumn(
+                    "구글 맵", display_text="📍 지도 열기"
+                ),
+            },
+        )
     else:
         st.info("조건에 맞는 맛집/펍 후보가 없습니다.")
 
@@ -967,15 +1024,27 @@ with tab2:
             dn_city = dn1.selectbox("도시", list(db.ALLOWED_CITIES), key="new_dining_city")
             dn_cat = dn2.selectbox("구분", ["식당", "펍", "카페"], key="new_dining_cat")
             dn_name = dn3.text_input("상호명", placeholder="예: Osteria da Fortunata")
-            dn4, dn5, dn6 = st.columns([1, 1, 2])
+            dn4, dn5, dn6, dn7 = st.columns([1, 1, 1.5, 2])
             dn_rating = dn4.number_input("리뷰 평점", min_value=1.0, max_value=5.0, value=4.6, step=0.1)
             dn_reviews = dn5.number_input("리뷰 수", min_value=0, max_value=100000, value=500, step=50)
-            dn_menu = dn6.text_input("대표 메뉴", placeholder="예: 생면 파스타, 티라미수")
+            dn_res_status = dn6.selectbox(
+                "예약 여부", ["예약 필수", "예약 권장", "워크인", "예약 불가 (오픈런)"], key="new_dining_res"
+            )
+            dn_menu = dn7.text_input("대표 메뉴", placeholder="예: 생면 파스타, 티라미수")
+            u1, u2 = st.columns(2)
+            dn_res_url = u1.text_input("예약/공식 링크 URL (선택)", placeholder="https://...")
+            dn_map_url = u2.text_input("구글 맵 URL (비워두면 자동 생성)", placeholder="https://www.google.com/maps/...")
             dn_note = st.text_input("메모 (예약/웨이팅 팁 등)")
             if st.form_submit_button("💾 맛집·펍 추가", width="stretch"):
                 if not dn_name.strip():
                     st.error("상호명을 입력해 주세요.")
                 else:
+                    import urllib.parse
+
+                    final_map_url = dn_map_url.strip() or (
+                        "https://www.google.com/maps/search/?api=1&query="
+                        + urllib.parse.quote_plus(f"{dn_name.strip()} {dn_city} Italy")
+                    )
                     db.add_dining_spot(
                         city=dn_city,
                         name=dn_name,
@@ -983,6 +1052,9 @@ with tab2:
                         rating=float(dn_rating),
                         review_count=int(dn_reviews),
                         signature_menu=dn_menu,
+                        reservation_status=dn_res_status,
+                        reservation_url=dn_res_url,
+                        google_maps_url=final_map_url,
                         note=dn_note,
                     )
                     st.success(f"'{dn_name}'이(가) 후보 리스트에 추가되었습니다.")

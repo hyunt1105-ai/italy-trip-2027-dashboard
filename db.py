@@ -51,7 +51,8 @@ TABLE_COLUMNS: dict[str, list[str]] = {
         "id", "trip_date", "day_label", "city", "route_plan", "reservation_info", "confirmed",
     ],
     "dining_spots": [
-        "id", "city", "name", "category", "rating", "review_count", "signature_menu", "note",
+        "id", "city", "name", "category", "rating", "review_count", "signature_menu",
+        "reservation_status", "reservation_url", "google_maps_url", "note",
     ],
     "budget_items": [
         "id", "category", "item_name", "estimated_krw", "mileage", "status", "note",
@@ -263,16 +264,86 @@ def _sample_dataset() -> dict[str, list[list[Any]]]:
         [11, "2027-10-02", "Day 11 (토)", "로마 → 귀국", "로마 피우미치노 공항(FCO) → 인천(ICN) 대한항공 마일리지 귀국", "귀국편 유류할증료·보너스 좌석 모니터링 중", 0],
     ]
     dining_spots = [
-        [1, "로마", "Roscioli Salumeria con Cucina", "식당", 4.7, 5420, "카르보나라, 부라타 치즈", "최소 1개월 전 온라인 예약 필수"],
-        [2, "로마", "Ma Che Siete Venuti a Fà", "펍", 4.6, 2890, "이탈리아 로컬 크래프트 비어", "트라스테베레 유명 수제맥주 펍"],
-        [3, "로마", "Trattoria Da Enzo al 29", "식당", 4.6, 6150, "카초 에 페페, 아티초크 튀김", "오픈런 추천, 웨이팅 긴 편"],
-        [4, "소렌토", "Trattoria dei Mori", "식당", 4.8, 1980, "뇨끼 알라 소렌티나, 해산물 파스타", "타소 광장 인근, 가성비·친절도 최상"],
-        [5, "소렌토", "The English Inn", "펍", 4.5, 1320, "생맥주, 리몬첼로 스프리츠", "가든 테라스 분위기 좋은 펍"],
-        [6, "소렌토", "Ristorante Bagni Delfino", "식당", 4.6, 2410, "봉골레, 그릴 문어", "마리나 그란데 바다 위 테라스 석양 명소"],
-        [7, "아말피", "Trattoria da Gemma", "식당", 4.7, 1650, "레몬 리조또, 제노베제 파스타", "아말피 두오모 인근 미슐랭 추천, 테라스석 예약"],
-        [8, "아말피", "Pasticceria Andrea Pansa", "카페", 4.7, 3210, "스폴리아텔라, 레몬 딜라이트", "1830년 오픈, 두오모 바로 앞"],
-        [9, "아말피", "L'Abside", "식당", 4.6, 1120, "스칼로피네, 아말피 레몬 파스타", "조용한 광장, 점심 식사 추천"],
-        [10, "아말피", "Gerry's Pub", "펍", 4.5, 740, "로컬 에일, 아페롤 스프리츠", "아말피 저녁 가볍게 한잔하기 좋은 펍"],
+        [
+            1, "로마", "Roscioli Salumeria con Cucina", "식당", 4.7, 5420,
+            "카르보나라, 부라타 치즈",
+            "예약 필수",
+            "https://salumeriaroscioli.com/en/pages/prenota",
+            "https://www.google.com/maps/search/?api=1&query=Roscioli+Salumeria+con+Cucina+Via+dei+Giubbonari+21+Roma",
+            "최소 1~2개월 전 공식 웹사이트 온라인 예약 필수",
+        ],
+        [
+            2, "로마", "Ma Che Siete Venuti a Fà", "펍", 4.6, 3894,
+            "이탈리아 로컬 크래프트 비어 (16탭)",
+            "워크인",
+            "https://www.football-pub.com/",
+            "https://www.google.com/maps/search/?api=1&query=Ma+Che+Siete+Venuti+a+Fa+Via+Benedetta+25+Roma",
+            "트라스테베레 수제맥주 펍, 예약 불필요 (11:00~02:00)",
+        ],
+        [
+            3, "로마", "Trattoria Da Enzo al 29", "식당", 4.6, 10547,
+            "카초 에 페페, 아티초크 튀김",
+            "예약 불가 (오픈런)",
+            "https://www.daenzoal29.com/en/contatti/",
+            "https://www.google.com/maps/search/?api=1&query=Trattoria+Da+Enzo+al+29+Via+dei+Vascellari+29+Roma",
+            "공식 정책상 예약 불가·선착순 입장 (오픈 30~60분 전 줄서기 추천)",
+        ],
+        [
+            4, "소렌토", "Trattoria dei Mori", "식당", 4.8, 1980,
+            "뇨끼 알라 소렌티나, 해산물 파스타",
+            "예약 필수",
+            "https://trattoriadeimori.plateform.app/reserve",
+            "https://www.google.com/maps/search/?api=1&query=Trattoria+dei+Mori+Via+San+Nicola+20+Sorrento",
+            "타소 광장 인근, Plateform 온라인 사전 예약 필수",
+        ],
+        [
+            5, "소렌토", "The English Inn", "펍", 4.5, 1320,
+            "생맥주, 리몬첼로 스프리츠",
+            "워크인",
+            "https://www.englishinn-rooms.it/en/english-inn-pub/",
+            "https://www.google.com/maps/search/?api=1&query=English+Inn+Pub+Corso+Italia+55+Sorrento",
+            "Corso Italia 55/57 가든 테라스 펍, 예약 없이 방문 가능",
+        ],
+        [
+            6, "소렌토", "Ristorante Bagni Delfino", "식당", 4.6, 2410,
+            "봉골레, 그릴 문어",
+            "예약 필수",
+            "https://www.ristoranteildelfinosorrento.com/",
+            "https://www.google.com/maps/search/?api=1&query=Ristorante+Bagni+Delfino+Via+Marina+Grande+216+Sorrento",
+            "마리나 그란데 석양 테라스석 인기, 사전 예약 필수 (+39 081 878 2038)",
+        ],
+        [
+            7, "아말피", "Trattoria da Gemma", "식당", 4.7, 1650,
+            "레몬 리조또, 제노베제 파스타",
+            "예약 필수",
+            "https://trattoria.trattoriadagemma.com/booking/",
+            "https://www.google.com/maps/search/?api=1&query=Trattoria+Da+Gemma+Via+Fra+Gerardo+Sasso+11+Amalfi",
+            "1872년 전통 맛집, 테라스석 공식 온라인 예약 필수 (수~금 휴무 확인)",
+        ],
+        [
+            8, "아말피", "Pasticceria Andrea Pansa", "카페", 4.7, 3210,
+            "스폴리아텔라, 레몬 딜라이트",
+            "워크인",
+            "https://www.pasticceriapansa.com/",
+            "https://www.google.com/maps/search/?api=1&query=Pasticceria+Andrea+Pansa+Piazza+Duomo+40+Amalfi",
+            "1830년 오픈, 두오모 광장 바로 앞 (07:30~22:30 워크인)",
+        ],
+        [
+            9, "아말피", "L'Abside", "식당", 4.6, 1120,
+            "아말피 레몬 탈리올리니, 제노베제",
+            "예약 권장",
+            "https://ristorantelabside.it/en/",
+            "https://www.google.com/maps/search/?api=1&query=Ristorante+L+Abside+Piazza+dei+Dogi+31+Amalfi",
+            "Piazza dei Dogi 조용한 광장, 저녁 방문 시 이메일/전화(+39 089 873 586) 예약 권장",
+        ],
+        [
+            10, "아말피", "Gerry's Pub", "펍", 4.7, 665,
+            "로컬 에일, 아페롤 스프리츠",
+            "워크인",
+            "https://www.gerryspub.it/",
+            "https://www.google.com/maps/search/?api=1&query=Gerrys+Pub+Piazza+Gaetano+Amodio+3+Amalfi",
+            "포제롤라 언덕 위 로컬 펍(아말피 중심에서 차량·버스 5~10분), 워크인",
+        ],
     ]
     budget_items = [
         [1, "항공 (유류/세금)", "출국편 ICN→FCO 유류할증료·세금 (2인)", 340000, 70000, "확정", "대한항공 이코노미 2인 발권 완료 (비즈니스 승급 시 125,000마일)"],
@@ -377,6 +448,9 @@ def init_db(db_path: Path = DB_PATH) -> None:
                 rating REAL NOT NULL,
                 review_count INTEGER NOT NULL DEFAULT 0,
                 signature_menu TEXT DEFAULT '',
+                reservation_status TEXT DEFAULT '워크인',
+                reservation_url TEXT DEFAULT '',
+                google_maps_url TEXT DEFAULT '',
                 note TEXT DEFAULT ''
             );
 
@@ -917,6 +991,9 @@ def add_dining_spot(
     rating: float,
     review_count: int,
     signature_menu: str,
+    reservation_status: str = "워크인",
+    reservation_url: str = "",
+    google_maps_url: str = "",
     note: str = "",
     db_path: Path = DB_PATH,
 ) -> None:
@@ -932,6 +1009,9 @@ def add_dining_spot(
                 round(float(rating), 1),
                 int(review_count),
                 signature_menu.strip(),
+                reservation_status.strip(),
+                reservation_url.strip(),
+                google_maps_url.strip(),
                 note.strip(),
             ],
             value_input_option="USER_ENTERED",
@@ -942,8 +1022,10 @@ def add_dining_spot(
     with get_connection(db_path) as conn:
         conn.execute(
             """
-            INSERT INTO dining_spots (city, name, category, rating, review_count, signature_menu, note)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO dining_spots (
+                city, name, category, rating, review_count, signature_menu,
+                reservation_status, reservation_url, google_maps_url, note
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 city,
@@ -952,6 +1034,9 @@ def add_dining_spot(
                 round(float(rating), 1),
                 int(review_count),
                 signature_menu.strip(),
+                reservation_status.strip(),
+                reservation_url.strip(),
+                google_maps_url.strip(),
                 note.strip(),
             ),
         )
