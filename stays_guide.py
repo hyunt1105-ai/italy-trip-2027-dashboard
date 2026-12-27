@@ -433,7 +433,9 @@ def _build_leaflet_html(
       confirmed: '#059669',
       duplicate: '#d97706',
       hub: '#2563eb',
-      landmark: '#7c3aed'
+      landmark: '#7c3aed',
+      dining_kr: '#e11d48',
+      dining_local: '#0d9488'
     }};
 
     const markers = {markers_json};
@@ -458,23 +460,27 @@ def _build_leaflet_html(
 
     markers.forEach(m => {{
       const color = palette[m.kind] || '#334155';
-      const radius = (m.kind === 'confirmed' || m.kind === 'duplicate') ? 10 : 8;
+      const isStay = (m.kind === 'confirmed' || m.kind === 'duplicate');
+      const isDining = (m.kind === 'dining_kr' || m.kind === 'dining_local');
+      const radius = isStay ? 10 : (isDining ? 6.5 : 8);
       const circle = L.circleMarker([m.lat, m.lng], {{
         radius: radius,
         fillColor: color,
         color: '#ffffff',
-        weight: 2.5,
+        weight: isDining ? 1.8 : 2.5,
         opacity: 1,
         fillOpacity: 0.95
       }}).addTo(map);
       circle.bindPopup(m.popup);
       circle.bindTooltip(m.short_label, {{
-        permanent: true,
+        permanent: !isDining,
         direction: m.label_dir || 'top',
         offset: [0, -8],
         className: 'pin-label'
       }});
-      bounds.push([m.lat, m.lng]);
+      if (!isDining) {{
+        bounds.push([m.lat, m.lng]);
+      }}
     }});
 
     if (bounds.length > 1) {{
@@ -488,7 +494,9 @@ def _build_leaflet_html(
         '<div><span class="dot" style="background:#059669"></span>확정 숙소</div>' +
         '<div><span class="dot" style="background:#d97706"></span>택1 확정 숙소</div>' +
         '<div><span class="dot" style="background:#2563eb"></span>기차역 · 항구 · 터미널</div>' +
-        '<div><span class="dot" style="background:#7c3aed"></span>중심 광장 · 랜드마크</div>';
+        '<div><span class="dot" style="background:#7c3aed"></span>중심 광장 · 랜드마크</div>' +
+        '<div><span class="dot" style="background:#e11d48"></span>🇰🇷 한국인 호평 맛집</div>' +
+        '<div><span class="dot" style="background:#0d9488"></span>🇮🇹 로컬 호평 맛집·펍</div>';
       return div;
     }};
     legend.addTo(map);
@@ -742,6 +750,45 @@ def render_stays_guide_page(
                 hide_index=True,
             )
 
+    CITY_DINING_PINS: dict[str, list[dict[str, Any]]] = {
+        "로마": [
+            {"name": "Osteria da Fortunata", "group": "kr", "lat": 41.8965, "lng": 12.4705, "desc": "🇰🇷 한국인 호평 · 생면 카르보나라 (★4.5)"},
+            {"name": "Trattoria Da Enzo al 29", "group": "kr", "lat": 41.8881, "lng": 12.4777, "desc": "🇰🇷 한국인 호평 · 카초 에 페페 (★4.6)"},
+            {"name": "Tonnarello", "group": "kr", "lat": 41.8895, "lng": 12.4696, "desc": "🇰🇷 한국인 호평 · 아마트리치아나 (★4.7)"},
+            {"name": "Two Sizes", "group": "kr", "lat": 41.8992, "lng": 12.4704, "desc": "🇰🇷 한국인 호평 · 티라미수 (★4.7)"},
+            {"name": "Giolitti", "group": "kr", "lat": 41.9012, "lng": 12.4776, "desc": "🇰🇷 한국인 호평 · 쌀맛 젤라또 (★4.4)"},
+            {"name": "Roscioli Salumeria", "group": "local", "lat": 41.8944, "lng": 12.4743, "desc": "🇮🇹 로컬 호평 · 카르보나라·부라타 (★4.5 · 예약 필수)"},
+            {"name": "Flavio al Velavevodetto", "group": "local", "lat": 41.8768, "lng": 12.4754, "desc": "🇮🇹 로컬 호평 · 테스타치오 전통 파스타 (★4.5)"},
+            {"name": "Seu Pizza Illuminati", "group": "local", "lat": 41.8832, "lng": 12.4716, "desc": "🇮🇹 로컬 호평 · 모던 로마식 피자 (★4.4)"},
+            {"name": "Ai Marmi", "group": "local", "lat": 41.8869, "lng": 12.4735, "desc": "🇮🇹 로컬 호평 · 바삭한 정통 로마 피자 (★4.3)"},
+            {"name": "Ma Che Siete Venuti a Fà", "group": "local", "lat": 41.8913, "lng": 12.4702, "desc": "🇮🇹 로컬 호평 · 수제맥주 펍 (★4.6)"},
+        ],
+        "소렌토": [
+            {"name": "Trattoria dei Mori", "group": "kr", "lat": 40.6271, "lng": 14.3741, "desc": "🇰🇷 한국인 호평 · 뇨끼 알라 소렌티나 (★4.8 · 예약 필수)"},
+            {"name": "Ristorante Bagni Delfino", "group": "kr", "lat": 40.6254, "lng": 14.3666, "desc": "🇰🇷 한국인 호평 · 석양 테라스 봉골레 (★4.6 · 예약 필수)"},
+            {"name": "'O Parrucchiano La Favorita", "group": "kr", "lat": 40.6258, "lng": 14.3739, "desc": "🇰🇷 한국인 호평 · 레몬 정원 카넬로니 (★4.1)"},
+            {"name": "Trattoria Da Emilia", "group": "kr", "lat": 40.6250, "lng": 14.3672, "desc": "🇰🇷 한국인 호평 · 마리나 그란데 노포 (★4.2)"},
+            {"name": "Raki Gelateria", "group": "kr", "lat": 40.6263, "lng": 14.3735, "desc": "🇰🇷 한국인 호평 · 아보카도·레몬 젤라또 (★4.8)"},
+            {"name": "La Cantinaccia del Popolo", "group": "local", "lat": 40.6279, "lng": 14.3820, "desc": "🇮🇹 로컬 호평 · 줄서는 라구·플래터 노포 (★4.7)"},
+            {"name": "Inn Bufalito", "group": "local", "lat": 40.6257, "lng": 14.3728, "desc": "🇮🇹 로컬 호평 · 부팔라 모짜렐라 전문 (★4.7)"},
+            {"name": "Il Buco", "group": "local", "lat": 40.6274, "lng": 14.3746, "desc": "🇮🇹 로컬 호평 · 미쉐린 1스타 (★4.5 · 예약 필수)"},
+            {"name": "Pizzeria da Franco", "group": "local", "lat": 40.6262, "lng": 14.3790, "desc": "🇮🇹 로컬 호평 · 나폴리 화덕피자 (★4.4)"},
+            {"name": "The English Inn", "group": "local", "lat": 40.6260, "lng": 14.3744, "desc": "🇮🇹 로컬 호평 · 가든 테라스 펍 (★4.5)"},
+        ],
+        "아말피": [
+            {"name": "Trattoria da Gemma", "group": "kr", "lat": 40.6347, "lng": 14.6025, "desc": "🇰🇷 한국인 호평 · 레몬 리조또 (★4.7 · 예약 필수)"},
+            {"name": "Pasticceria Andrea Pansa", "group": "kr", "lat": 40.6344, "lng": 14.6027, "desc": "🇰🇷 한국인 호평 · 스폴리아텔라·레몬 딜라이트 (★4.7)"},
+            {"name": "Trattoria Da Maria", "group": "kr", "lat": 40.6355, "lng": 14.6021, "desc": "🇰🇷 한국인 호평 · 아말피 가정식 (★4.6)"},
+            {"name": "Cuoppo d'Amalfi", "group": "kr", "lat": 40.6345, "lng": 14.6024, "desc": "🇰🇷 한국인 호평 · 해산물 모둠 튀김 (★4.5)"},
+            {"name": "Ristorante Marina Grande", "group": "kr", "lat": 40.6334, "lng": 14.6031, "desc": "🇰🇷 한국인 호평 · 해변 테라스 미쉐린 (★4.5)"},
+            {"name": "L'Abside", "group": "local", "lat": 40.6343, "lng": 14.6018, "desc": "🇮🇹 로컬 호평 · 조용한 광장 레몬 파스타 (★4.6)"},
+            {"name": "Taverna degli Apostoli", "group": "local", "lat": 40.6352, "lng": 14.6026, "desc": "🇮🇹 로컬 호평 · 수제 지티 제노베제 (★4.6)"},
+            {"name": "A' Paranza (아트라니)", "group": "local", "lat": 40.6368, "lng": 14.6083, "desc": "🇮🇹 로컬 호평 · 아트라니 해산물 미쉐린 (★4.5)"},
+            {"name": "Sensi Restaurant", "group": "local", "lat": 40.6339, "lng": 14.6030, "desc": "🇮🇹 로컬 호평 · 미쉐린 1스타 파인다이닝 (★4.7)"},
+            {"name": "Gerry's Pub", "group": "local", "lat": 40.6384, "lng": 14.5964, "desc": "🇮🇹 로컬 호평 · 포제롤라 언덕 로컬 펍 (★4.7)"},
+        ],
+    }
+
     def _render_city_tab(city_name: str) -> None:
         hub_info = CITY_HUBS[city_name]
         city_profiles = [p for p in STAY_PROFILES if p["city"] == city_name]
@@ -749,6 +796,12 @@ def render_stays_guide_page(
         st.subheader(f"📍 {city_name} 숙소 위치 & 교통 허브 동선 지도")
         st.caption(hub_info["subtitle"])
         st.info(hub_info["transit_summary"])
+
+        show_dining = st.checkbox(
+            f"🍝 {city_name} 맛집·펍 10곳 핀 함께 보기 (🇰🇷 한국인 호평 5 / 🇮🇹 로컬 호평 5 — 마우스 오버 시 이름 표시)",
+            value=True,
+            key=f"map_dining_toggle_{city_name}",
+        )
 
         markers: list[dict[str, Any]] = []
         lines: list[dict[str, Any]] = []
@@ -793,21 +846,47 @@ def render_stays_guide_page(
                 }
             )
 
+        if show_dining:
+            for d in CITY_DINING_PINS.get(city_name, []):
+                markers.append(
+                    {
+                        "lat": d["lat"],
+                        "lng": d["lng"],
+                        "kind": "dining_kr" if d["group"] == "kr" else "dining_local",
+                        "short_label": d["name"],
+                        "popup": f"<b>{html.escape(d['name'])}</b><br/>{html.escape(d['desc'])}",
+                        "label_dir": "top",
+                    }
+                )
+
         components.html(
-            _build_leaflet_html(hub_info["center"], hub_info["zoom"], markers, lines, height_px=380),
-            height=390,
+            _build_leaflet_html(hub_info["center"], hub_info["zoom"], markers, lines, height_px=400),
+            height=410,
         )
 
         if city_name == "로마":
             with st.container(border=True):
                 st.markdown("#### ⏳ 입국 첫날 1박 (2027-09-22 ~ 09-23) — 치안 최우선 호텔 선정 중")
                 st.markdown(
-                    "- **일정 특성**: 9/22 밤 19:30 로마 FCO 도착 → 야간 체크인 → 다음날 오전 짐 보관 후 나폴리행 고속열차 탑승\n"
+                    "- **일정 특성**: 9/22 `KE931` 19:35 로마 FCO 도착 → 야간 체크인 → 다음날 오전 짐 보관 후 나폴리행 고속열차 탑승\n"
                     "- **선정 기준**: 테르미니 북서/정문 안전 구역 · 24시간 프런트 · 무료 짐보관 · 엘리베이터 · Booking 평점 9.0+\n"
                     "- **현재 자동 모니터링 4곳**: `iQ Hotel Roma` (★9.4+, €349→목표 €260) · "
                     "`The Hive Hotel` (21㎡+, €311→목표 €240) · `UNA Hotels Decò Roma` (정문 2분, €304→목표 €230) · "
                     "`Hotel Artemide` (★9.4+, 2027년 9월 오픈 대기)"
                 )
+
+        if city_name == "아말피":
+            with st.container(border=True):
+                st.markdown("#### 🎾 Day 6 (9/27 포지타노 당일치기) 스페셜 스팟: Tennis al Settimo Piano Positano")
+                t_l, t_r = st.columns([3, 1])
+                with t_l:
+                    st.markdown(
+                        "- **위치**: Viale Pasitea 82, Positano (Piazza dei Mulini 도보 1분 · ★4.8) — 아말피에서 페리 25분 이동\n"
+                        "- **이용 팁**: 절벽·폭포 뷰 인조잔디 코트 · **€60/시간**(라켓/볼 대여·샤워실 완비) · **사전 예약 필수** · 우천 외 취소 불가 · **현금(EUR) 결제 대비**"
+                    )
+                with t_r:
+                    st.link_button("🎾 공식 사이트", "https://www.tennispositano.it/en/index.html", use_container_width=True)
+                    st.link_button("📍 Google Maps", "https://maps.app.goo.gl/EXcjHGWfA6XrY5P57", use_container_width=True)
 
         if city_name == "아말피":
             st.subheader("⚖️ 아말피 확정 숙소 2곳 핵심 비교 (무료취소 마감 전 택1)")

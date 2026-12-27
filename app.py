@@ -321,8 +321,8 @@ st.divider()
 # ---------------------------------------------------------------------------
 # Main Tabs
 # ---------------------------------------------------------------------------
-tab1, tab2, tab3 = st.tabs(
-    ["🏨 숙소 모니터링", "✈️ 항공권 · 전체 견적 & 일정", "✅ 준비 체크리스트 & 필수 가이드"]
+tab2, tab1, tab3 = st.tabs(
+    ["✈️ 항공권 · 전체 견적 & 일정", "🏨 숙소 모니터링", "✅ 준비 체크리스트 & 필수 가이드"]
 )
 
 # ===========================================================================
@@ -860,8 +860,8 @@ with tab2:
     st.markdown(
         """
         <div class="confirmed-flight-card">
-            ✅ <strong>[예약 확정] 인천(ICN) → 로마(FCO) · 대한항공 (KE) 마일리지 출국편</strong><br/>
-            • 출발일: <strong>2027-09-22 (수)</strong> (평수기 운항)<br/>
+            ✅ <strong>[예약 확정] 인천(ICN) → 로마(FCO) · 대한항공 KE931 (A350-900) 마일리지 출국편</strong><br/>
+            • 운항 시각: <strong>2027-09-22 (수) 14:05 ICN 출발 → 19:35 FCO 도착</strong> (평수기 직항)<br/>
             • 발권 내역: <strong>2인 이코노미 마일리지 발권 완료</strong> (1인 35,000마일 / 합계 70,000마일 · 비즈니스 승급 목표 125,000마일)
         </div>
         """,
@@ -869,9 +869,15 @@ with tab2:
     )
 
     # --- Return Flight Monitoring (Fuel Surcharge + Taxes & Mileage Award) ---
-    st.subheader("🛬 귀국편 마일리지 발권 모니터링 (로마 FCO → 인천 ICN)")
+    st.subheader("🛬 귀국편 마일리지 발권 모니터링 (로마 FCO → 인천 ICN · KE932)")
+    st.success(
+        "🔥 **2027년 1월 발권분 유류할증료 17단계 대폭 인하 확정!** "
+        "(2026년 12월 25단계 → 2027년 1월 17단계 · 유럽 편도 유류 ₩336,400 → **₩232,900**, 2인 합계 약 **₩207,000 절감**)"
+    )
     st.caption(
-        "마일리지 발권 기준 — 실제 현금 부담분인 **유류할증료·공항세(1인)** 변동 추이와 **보너스 좌석 현황**을 추적합니다."
+        "• 귀국 목표편: **대한항공 KE932 (2027-10-02 토 · FCO 22:00 출발 → ICN 익일 17:25 도착)**\n"
+        "• 유류할증료(YQ)는 **매월 1일 발권일 기준 월 단위 고시**되며, 유럽발(FCO→ICN)은 EUR 기준 공항세·유류에 일일 환율이 반영됩니다. "
+        "(매월 차월 공시 발표 시 자동 누적 기록)"
     )
     flight_logs = db.fetch_return_flight_logs()
 
@@ -1010,11 +1016,43 @@ with tab2:
 
     # --- Daily Itinerary & Route Timeline ---
     st.subheader("🗺️ 일자별 동선 타임라인 (로마 → 소렌토 → 아말피 → 로마 귀국)")
+    st.caption("✈️ 출국·귀국 항공편(KE931/KE932) 및 도시 간 **이동일·이동편**을 한눈에 구분해 표시합니다.")
     if itinerary_rows:
+        import re
+
+        def _classify_move_day(city_text: str, plan_text: str) -> str:
+            combined = f"{city_text} {plan_text}"
+            if "출국" in combined or "KE931" in combined:
+                return "✈️ 출국일"
+            if "귀국" in combined or "KE932" in combined:
+                return "✈️ 귀국일"
+            if "이동일" in combined or "→" in city_text:
+                return "⛴️ 이동일" if "페리" in combined and "고속열차" not in combined else "🚆 이동일"
+            if "당일치기" in combined:
+                return "🚤 근교 투어"
+            return "📍 체류"
+
+        def _extract_transit(plan_text: str) -> tuple[str, str]:
+            m = re.match(r"^\[([^\]]+)\]\s*(.*)$", str(plan_text).strip())
+            if m:
+                return m.group(1).strip(), m.group(2).strip()
+            return "-", str(plan_text).strip()
+
         df_itin = pd.DataFrame(itinerary_rows)
+        df_itin["구분"] = [
+            _classify_move_day(str(r["city"]), str(r["route_plan"]))
+            for _, r in df_itin.iterrows()
+        ]
+        extracted = df_itin["route_plan"].apply(_extract_transit)
+        df_itin["주요 이동편"] = [x[0] for x in extracted]
+        df_itin["상세 일정"] = [x[1] for x in extracted]
         df_itin["상태"] = df_itin["confirmed"].apply(lambda c: "✅ 확정" if c else "📝 예정")
-        df_itin_display = df_itin[["trip_date", "day_label", "city", "route_plan", "reservation_info", "상태"]]
-        df_itin_display.columns = ["날짜", "일차", "도시/구간", "주요 동선 및 일정", "예약 / 메모", "상태"]
+        df_itin_display = df_itin[
+            ["trip_date", "day_label", "구분", "city", "주요 이동편", "상세 일정", "reservation_info", "상태"]
+        ]
+        df_itin_display.columns = [
+            "날짜", "일차", "구분", "도시/구간", "주요 이동편", "주요 동선 및 일정", "예약 / 메모", "상태"
+        ]
         st.dataframe(df_itin_display, width="stretch", hide_index=True)
 
     with st.expander("➕ 일정 항목 추가"):
@@ -1022,8 +1060,8 @@ with tab2:
             it1, it2, it3 = st.columns(3)
             it_date = it1.date_input("날짜", value=date(2027, 9, 29))
             it_label = it2.text_input("일차", placeholder="예: Day 8 (수)")
-            it_city = it3.text_input("도시/구간", placeholder="예: 아말피 → 로마")
-            it_plan = st.text_input("주요 동선 및 계획")
+            it_city = it3.text_input("도시/구간", placeholder="예: 🚆 이동일 · 아말피 → 로마")
+            it_plan = st.text_input("주요 동선 및 계획", placeholder="예: [고속열차 2h] 아말피 → 로마 복귀")
             it_res = st.text_input("예약 내역 / 메모")
             it_conf = st.checkbox("확정 여부", value=False)
             if st.form_submit_button("💾 일정 추가", width="stretch"):
@@ -1043,19 +1081,24 @@ with tab2:
 
     st.divider()
 
-    # --- Dining & Pub Candidates (Sorted by Rating) ---
-    st.subheader("🍝 맛집 · 펍 후보 리스트 (리뷰 평점순 · 예약/지도 링크)")
-    df_col1, df_col2, df_col3 = st.columns([2, 2, 2])
+    # --- Dining & Pub Candidates (Sorted by Rating, Korean vs Local Split) ---
+    st.subheader("🍝 맛집 · 펍 후보 리스트 (도시별 10곳 · 한국인 호평 5 / 로컬 호평 5)")
+    df_col1, df_col2, df_col3, df_col4 = st.columns([1.6, 1.8, 1.4, 1.8])
     d_city = df_col1.selectbox("도시 필터", ["전체", *db.ALLOWED_CITIES], key="dining_city")
-    d_cat = df_col2.selectbox("카테고리 필터", ["전체", "식당", "펍", "카페"], key="dining_cat")
-    d_only_res = df_col3.checkbox("🔴 예약 필수 / 🟡 권장만 보기", value=False, key="dining_only_res")
+    d_group = df_col2.selectbox("추천 유형", ["전체", "🇰🇷 한국인 호평", "🇮🇹 로컬 호평"], key="dining_group")
+    d_cat = df_col3.selectbox("카테고리", ["전체", "식당", "펍", "카페"], key="dining_cat")
+    d_only_res = df_col4.checkbox("🔴 예약 필수 / 🟡 권장만", value=False, key="dining_only_res")
 
-    dining_rows = db.fetch_dining_spots(city=d_city, category=d_cat)
+    dining_rows = db.fetch_dining_spots(city=d_city, category=d_cat, review_group=d_group)
     if d_only_res:
         dining_rows = [
             r for r in dining_rows
             if "필수" in str(r.get("reservation_status", "")) or "권장" in str(r.get("reservation_status", ""))
         ]
+
+    kr_cnt = sum(1 for r in dining_rows if "한국인" in str(r.get("review_group", "")))
+    local_cnt = sum(1 for r in dining_rows if "로컬" in str(r.get("review_group", "")))
+    st.caption(f"표시 중: 총 **{len(dining_rows)}곳** (🇰🇷 한국인 호평 {kr_cnt}곳 · 🇮🇹 로컬 호평 {local_cnt}곳)")
 
     def _fmt_res_badge(status: str) -> str:
         s = str(status or "워크인").strip()
@@ -1069,7 +1112,7 @@ with tab2:
 
     if dining_rows:
         df_dining = pd.DataFrame(dining_rows)
-        for col in ("reservation_status", "reservation_url", "google_maps_url"):
+        for col in ("reservation_status", "reservation_url", "google_maps_url", "review_group"):
             if col not in df_dining.columns:
                 df_dining[col] = ""
         df_dining["평점"] = df_dining["rating"].apply(lambda r: f"★ {float(r):.1f}")
@@ -1078,6 +1121,7 @@ with tab2:
         df_d_display = df_dining[
             [
                 "city",
+                "review_group",
                 "category",
                 "name",
                 "예약 여부",
@@ -1091,6 +1135,7 @@ with tab2:
         ].copy()
         df_d_display.columns = [
             "도시",
+            "추천 유형",
             "구분",
             "상호명",
             "예약 여부",
@@ -1119,9 +1164,10 @@ with tab2:
 
     with st.expander("➕ 맛집 · 펍 후보 추가"):
         with st.form("add_dining_form"):
-            dn1, dn2, dn3 = st.columns(3)
+            dn1, dn2, dn_g, dn3 = st.columns([1.2, 1.0, 1.5, 2.0])
             dn_city = dn1.selectbox("도시", list(db.ALLOWED_CITIES), key="new_dining_city")
             dn_cat = dn2.selectbox("구분", ["식당", "펍", "카페"], key="new_dining_cat")
+            dn_group = dn_g.selectbox("추천 유형", ["🇰🇷 한국인 호평", "🇮🇹 로컬 호평"], key="new_dining_group")
             dn_name = dn3.text_input("상호명", placeholder="예: Osteria da Fortunata")
             dn4, dn5, dn6, dn7 = st.columns([1, 1, 1.5, 2])
             dn_rating = dn4.number_input("리뷰 평점", min_value=1.0, max_value=5.0, value=4.6, step=0.1)
@@ -1155,6 +1201,7 @@ with tab2:
                         reservation_url=dn_res_url,
                         google_maps_url=final_map_url,
                         note=dn_note,
+                        review_group=dn_group,
                     )
                     st.success(f"'{dn_name}'이(가) 후보 리스트에 추가되었습니다.")
                     st.rerun()

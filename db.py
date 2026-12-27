@@ -63,7 +63,7 @@ TABLE_COLUMNS: dict[str, list[str]] = {
     ],
     "dining_spots": [
         "id", "city", "name", "category", "rating", "review_count", "signature_menu",
-        "reservation_status", "reservation_url", "google_maps_url", "note",
+        "reservation_status", "reservation_url", "google_maps_url", "note", "review_group",
     ],
     "budget_items": [
         "id", "category", "item_name", "estimated_krw", "mileage", "status", "note",
@@ -264,112 +264,62 @@ def _sample_dataset() -> dict[str, list[list[Any]]]:
         [31, 11, "2026-12-27", 445663, "초기 실측 (€311, Booking.com 무료취소 기준)"],
         [32, 12, "2026-12-27", 435632, "초기 실측 (€304, Booking.com 무료취소 기준)"],
     ]
-    # Return flight mileage award monitoring: 로마(FCO) -> 인천(ICN), 유류할증료 + 공항세 기준
+    # Return flight mileage award monitoring: 로마(FCO) -> 인천(ICN) KE932, 실제 월별 공시 유류할증료 + 유럽발 공항세 기준
     return_flight_logs = [
-        [1, "2026-11-15", "대한항공 (KE)", "로마(FCO) → 인천(ICN)", "이코노미 (마일리지)", 228000, 52500, "대기", "11월 유류할증료·공항세 기준 (1인, 성수기 52,500마일)"],
-        [2, "2026-12-01", "대한항공 (KE)", "로마(FCO) → 인천(ICN)", "이코노미 (마일리지)", 214000, 52500, "좌석 1석", "12월 유류할증료 소폭 인하 반영 (1인 기준)"],
-        [3, "2026-12-15", "대한항공 (KE)", "로마(FCO) → 인천(ICN)", "이코노미 (마일리지)", 209000, 52500, "좌석 2석", "2인 동시 보너스 좌석 오픈 확인"],
-        [4, "2026-12-26", "대한항공 (KE)", "로마(FCO) → 인천(ICN)", "이코노미 (마일리지)", 198000, 52500, "좌석 2석", "유류할증료 추가 인하 구간, 발권 적기 모니터링"],
+        [1, "2026-10-01", "대한항공 (KE932)", "로마(FCO) → 인천(ICN)", "이코노미 (마일리지)", 392000, 52500, "공시 기준", "2026년 10월 23단계 기준 (유류 약 ₩320,000 + 유럽발 공항세 약 ₩72,000, 환율 변동)"],
+        [2, "2026-11-01", "대한항공 (KE932)", "로마(FCO) → 인천(ICN)", "이코노미 (마일리지)", 432000, 52500, "공시 기준", "2026년 11월 27단계 인상 (유류 약 ₩360,000 + 유럽발 공항세 약 ₩72,000)"],
+        [3, "2026-12-01", "대한항공 (KE932)", "로마(FCO) → 인천(ICN)", "이코노미 (마일리지)", 408400, 52500, "공시 기준", "2026년 12월 25단계 인하 (유류 편도 ₩336,400 + 유럽발 공항세 약 ₩72,000)"],
+        [4, "2027-01-01", "대한항공 (KE932)", "로마(FCO) → 인천(ICN)", "이코노미 (마일리지)", 304900, 52500, "발권 적기 🔥", "2027년 1월 17단계 대폭 인하 확정! (유류 편도 ₩232,900 + 공항세 약 ₩72,000 · 전월 대비 ₩10.4만↓)"],
     ]
-    # Itinerary: Rome -> Sorrento -> Amalfi -> Rome -> ICN (No London)
+    # Itinerary: Rome -> Sorrento -> Amalfi -> Rome -> ICN
     itinerary = [
-        [1, "2027-09-22", "Day 1 (수)", "로마", "인천(ICN) → 로마(FCO) 도착, 테르미니 체크인 및 야경 산책", "대한항공 KE 마일리지 2인 발권 확정 (70,000마일)", 1],
-        [2, "2027-09-23", "Day 2 (목)", "로마 → 소렌토", "로마 테르미니 → 나폴리(고속열차) → 소렌토 이동, 타소 광장 산책", "Sorrento Time Guest House 확정", 1],
-        [3, "2027-09-24", "Day 3 (금)", "소렌토 (카프리)", "소렌토 항구 → 카프리섬 페리 당일치기 (푸른 동굴·아나카프리)", "페리 현장/사전 예매 예정", 0],
+        [1, "2027-09-22", "Day 1 (수)", "✈️ 출국 · 로마", "[항공 KE931: ICN 14:05 → FCO 19:35] 공항철도(32분)/택시(€55)로 테르미니 체크인 및 야경 산책", "대한항공 KE931 마일리지 2인 발권 확정 (70,000M) · 첫날 1박 호텔 모니터링 중", 1],
+        [2, "2027-09-23", "Day 2 (목)", "🚆 이동일 · 로마 → 소렌토", "[고속열차 1h10m + 사철/차량 1h] 로마 테르미니 → 나폴리 → 소렌토 이동, 타소 광장 산책", "Sorrento Time Guest House 확정 · 고속열차 5~6월 오픈 예매", 1],
+        [3, "2027-09-24", "Day 3 (금)", "소렌토 (카프리)", "[페리 왕복 25분] 소렌토 항구 → 카프리섬 당일치기 (푸른 동굴·아나카프리)", "카프리 페리 사전/현장 예매 예정", 0],
         [4, "2027-09-25", "Day 4 (토)", "소렌토", "소렌토 구시가지·마리나 그란데 여유 일정 및 레몬 농장 투어", "Sorrento Time Guest House 숙박", 1],
-        [5, "2027-09-26", "Day 5 (일)", "소렌토 → 아말피", "소렌토 → 아말피 페리 이동(결항 시 광역버스), 두오모 광장 탐방", "D'Amalfi Hospitality / Casa Palladino 중복 확정(택1)", 1],
-        [6, "2027-09-27", "Day 6 (월)", "아말피 (포지타노)", "아말피 → 포지타노 페리 당일치기, 스피아지아 그란데 & 절벽 뷰 카페", "페리 티켓 사전 예매 예정", 0],
-        [7, "2027-09-28", "Day 7 (화)", "아말피 (라벨로)", "아말피 → 라벨로(버스/택시), 빌라 침브로네·빌라 루폴로 정원", "빌라 침브로네 입장권 현장 구매", 0],
-        [8, "2027-09-29", "Day 8 (수)", "아말피 → 로마", "아말피 → 살레르노/나폴리 이동 → 고속열차로 로마 테르미니 복귀", "도심 속 아늑한 헤이븐 (Urban Cozy Haven · 에어비앤비 3박) 확정", 1],
-        [9, "2027-09-30", "Day 9 (목)", "로마", "바티칸 박물관 · 성 베드로 대성당 · 천사의 성 투어", "바티칸 입장권 60일 전 예약 필요", 0],
-        [10, "2027-10-01", "Day 10 (금)", "로마", "콜로세움 · 포로 로마노 · 트라스테베레 저녁 & 기념품 쇼핑", "콜로세움 통합권 사전 예매 예정", 0],
-        [11, "2027-10-02", "Day 11 (토)", "로마 → 귀국", "로마 피우미치노 공항(FCO) → 인천(ICN) 대한항공 마일리지 귀국", "귀국편 유류할증료·보너스 좌석 모니터링 중", 0],
+        [5, "2027-09-26", "Day 5 (일)", "⛴️ 이동일 · 소렌토 → 아말피", "[페리 1h10m (결항 시 SITA 버스)] 소렌토 항구 → 아말피 항구 이동, 두오모 광장 탐방", "D'Amalfi Hospitality / Casa Palladino 중복 확정(택1)", 1],
+        [6, "2027-09-27", "Day 6 (월)", "아말피 (포지타노)", "[페리 왕복 25분] 포지타노 당일치기 · Tennis al Settimo Piano 테니스 & 스피아지아 그란데", "페리 티켓 & 포지타노 테니스 코트 사전 예약 필요", 0],
+        [7, "2027-09-28", "Day 7 (화)", "아말피 (라벨로)", "[SITA 버스/택시 30분] 아말피 → 라벨로, 빌라 침브로네·빌라 루폴로 정원", "빌라 침브로네 입장권 현장 구매", 0],
+        [8, "2027-09-29", "Day 8 (수)", "🚆 이동일 · 아말피 → 로마", "[페리/차량 1h + 고속열차 2h] 아말피 → 살레르노/나폴리 → 로마 테르미니 복귀 & 체크인", "도심 속 아늑한 헤이븐 (Urban Cozy Haven · 에어비앤비 3박) 확정", 1],
+        [9, "2027-09-30", "Day 9 (목)", "로마", "바티칸 박물관 · 성 베드로 대성당 · 천사의 성 투어", "바티칸 공식 티켓 60일 전 예약 필수", 0],
+        [10, "2027-10-01", "Day 10 (금)", "로마", "콜로세움 · 포로 로마노 · 트라스테베레 저녁 & 기념품 쇼핑", "콜로세움 공식 통합권 30일 전 예매", 0],
+        [11, "2027-10-02", "Day 11 (토)", "✈️ 귀국 · 로마 → 인천", "[항공 KE932: FCO 22:00 → ICN 17:25+1] 공항철도(32분) 이동 후 대한항공 마일리지 귀국", "2027년 1월 유류 17단계 인하 시점 2인 발권 예정", 0],
     ]
     dining_spots = [
-        [
-            1, "로마", "Roscioli Salumeria con Cucina", "식당", 4.7, 5420,
-            "카르보나라, 부라타 치즈",
-            "예약 필수",
-            "https://salumeriaroscioli.com/en/pages/prenota",
-            "https://www.google.com/maps/search/?api=1&query=Roscioli+Salumeria+con+Cucina+Via+dei+Giubbonari+21+Roma",
-            "최소 1~2개월 전 공식 웹사이트 온라인 예약 필수",
-        ],
-        [
-            2, "로마", "Ma Che Siete Venuti a Fà", "펍", 4.6, 3894,
-            "이탈리아 로컬 크래프트 비어 (16탭)",
-            "워크인",
-            "https://www.football-pub.com/",
-            "https://www.google.com/maps/search/?api=1&query=Ma+Che+Siete+Venuti+a+Fa+Via+Benedetta+25+Roma",
-            "트라스테베레 수제맥주 펍, 예약 불필요 (11:00~02:00)",
-        ],
-        [
-            3, "로마", "Trattoria Da Enzo al 29", "식당", 4.6, 10547,
-            "카초 에 페페, 아티초크 튀김",
-            "예약 불가 (오픈런)",
-            "https://www.daenzoal29.com/en/contatti/",
-            "https://www.google.com/maps/search/?api=1&query=Trattoria+Da+Enzo+al+29+Via+dei+Vascellari+29+Roma",
-            "공식 정책상 예약 불가·선착순 입장 (오픈 30~60분 전 줄서기 추천)",
-        ],
-        [
-            4, "소렌토", "Trattoria dei Mori", "식당", 4.8, 1980,
-            "뇨끼 알라 소렌티나, 해산물 파스타",
-            "예약 필수",
-            "https://trattoriadeimori.plateform.app/reserve",
-            "https://www.google.com/maps/search/?api=1&query=Trattoria+dei+Mori+Via+San+Nicola+20+Sorrento",
-            "타소 광장 인근, Plateform 온라인 사전 예약 필수",
-        ],
-        [
-            5, "소렌토", "The English Inn", "펍", 4.5, 1320,
-            "생맥주, 리몬첼로 스프리츠",
-            "워크인",
-            "https://www.englishinn-rooms.it/en/english-inn-pub/",
-            "https://www.google.com/maps/search/?api=1&query=English+Inn+Pub+Corso+Italia+55+Sorrento",
-            "Corso Italia 55/57 가든 테라스 펍, 예약 없이 방문 가능",
-        ],
-        [
-            6, "소렌토", "Ristorante Bagni Delfino", "식당", 4.6, 2410,
-            "봉골레, 그릴 문어",
-            "예약 필수",
-            "https://www.ristoranteildelfinosorrento.com/",
-            "https://www.google.com/maps/search/?api=1&query=Ristorante+Bagni+Delfino+Via+Marina+Grande+216+Sorrento",
-            "마리나 그란데 석양 테라스석 인기, 사전 예약 필수 (+39 081 878 2038)",
-        ],
-        [
-            7, "아말피", "Trattoria da Gemma", "식당", 4.7, 1650,
-            "레몬 리조또, 제노베제 파스타",
-            "예약 필수",
-            "https://trattoria.trattoriadagemma.com/booking/",
-            "https://www.google.com/maps/search/?api=1&query=Trattoria+Da+Gemma+Via+Fra+Gerardo+Sasso+11+Amalfi",
-            "1872년 전통 맛집, 테라스석 공식 온라인 예약 필수 (수~금 휴무 확인)",
-        ],
-        [
-            8, "아말피", "Pasticceria Andrea Pansa", "카페", 4.7, 3210,
-            "스폴리아텔라, 레몬 딜라이트",
-            "워크인",
-            "https://www.pasticceriapansa.com/",
-            "https://www.google.com/maps/search/?api=1&query=Pasticceria+Andrea+Pansa+Piazza+Duomo+40+Amalfi",
-            "1830년 오픈, 두오모 광장 바로 앞 (07:30~22:30 워크인)",
-        ],
-        [
-            9, "아말피", "L'Abside", "식당", 4.6, 1120,
-            "아말피 레몬 탈리올리니, 제노베제",
-            "예약 권장",
-            "https://ristorantelabside.it/en/",
-            "https://www.google.com/maps/search/?api=1&query=Ristorante+L+Abside+Piazza+dei+Dogi+31+Amalfi",
-            "Piazza dei Dogi 조용한 광장, 저녁 방문 시 이메일/전화(+39 089 873 586) 예약 권장",
-        ],
-        [
-            10, "아말피", "Gerry's Pub", "펍", 4.7, 665,
-            "로컬 에일, 아페롤 스프리츠",
-            "워크인",
-            "https://www.gerryspub.it/",
-            "https://www.google.com/maps/search/?api=1&query=Gerrys+Pub+Piazza+Gaetano+Amodio+3+Amalfi",
-            "포제롤라 언덕 위 로컬 펍(아말피 중심에서 차량·버스 5~10분), 워크인",
-        ],
+        [1, "로마", "Osteria da Fortunata", "식당", 4.5, 18500, "생면 카르보나라, 스트로짜프레티", "워크인", "https://www.osteriadafortunata.it/", "https://www.google.com/maps/search/?api=1&query=Osteria+da+Fortunata+Via+del+Pellegrino+11+Roma", "한국인 최애 생면 파스타 맛집, 오픈런 추천", "🇰🇷 한국인 호평"],
+        [2, "로마", "Trattoria Da Enzo al 29", "식당", 4.6, 10547, "카초 에 페페, 아티초크 튀김", "예약 불가 (오픈런)", "https://www.daenzoal29.com/en/contatti/", "https://www.google.com/maps/search/?api=1&query=Trattoria+Da+Enzo+al+29+Via+dei+Vascellari+29+Roma", "트라스테베레 대표 맛집, 오픈 30~60분 전 줄서기", "🇰🇷 한국인 호평"],
+        [3, "로마", "Tonnarello", "식당", 4.7, 39800, "아마트리치아나, 티라미수", "워크인", "https://tonnarello.it/", "https://www.google.com/maps/search/?api=1&query=Tonnarello+Via+della+Paglia+1+Roma", "회전율 빠르고 한국인 입맛에 실패 없는 파스타", "🇰🇷 한국인 호평"],
+        [4, "로마", "Two Sizes", "카페", 4.7, 9400, "피스타치오·오리지널 티라미수", "워크인", "https://www.twosizes.it/", "https://www.google.com/maps/search/?api=1&query=Two+Sizes+Via+del+Governo+Vecchio+88+Roma", "나보나 광장 인근, 한국인 티라미수 1순위", "🇰🇷 한국인 호평"],
+        [5, "로마", "Giolitti", "카페", 4.4, 34200, "리조(쌀)·피스타치오 젤라또", "워크인", "https://www.giolitti.it/", "https://www.google.com/maps/search/?api=1&query=Giolitti+Via+degli+Uffici+del+Vicario+40+Roma", "판테온 인근 120년 전통, 쌀맛 젤라또 필수", "🇰🇷 한국인 호평"],
+        [6, "로마", "Roscioli Salumeria con Cucina", "식당", 4.5, 6822, "카르보나라, 부라타 치즈, 와인", "예약 필수", "https://salumeriaroscioli.com/en/pages/prenota", "https://www.google.com/maps/search/?api=1&query=Roscioli+Salumeria+con+Cucina+Via+dei+Giubbonari+21+Roma", "최소 1~2개월 전 온라인 예약 필수, 미식가 성지", "🇮🇹 로컬 호평"],
+        [7, "로마", "Flavio al Velavevodetto", "식당", 4.5, 6400, "카르보나라, 카초 에 페페, 꼬리찜", "예약 필수", "https://www.ristorantevelavevodetto.it/", "https://www.google.com/maps/search/?api=1&query=Flavio+al+Velavevodetto+Via+di+Monte+Testaccio+97+Roma", "테스타치오 지구 현지인 1티어 로마 전통 트라토리아", "🇮🇹 로컬 호평"],
+        [8, "로마", "Seu Pizza Illuminati", "식당", 4.4, 4587, "모던 로마식 화덕피자, 수플리", "예약 필수", "https://www.seupizza.com/", "https://www.google.com/maps/search/?api=1&query=Seu+Pizza+Illuminati+Via+Angelo+Bargoni+10+Roma", "세계 피자 랭킹 최상위권, 트라스테베레 인근", "🇮🇹 로컬 호평"],
+        [9, "로마", "Ai Marmi", "식당", 4.3, 6641, "바삭한 정통 로마식 피자, 수플리", "워크인", "https://www.google.com/maps/search/?api=1&query=Ai+Marmi+Viale+di+Trastevere+53+Roma", "https://www.google.com/maps/search/?api=1&query=Ai+Marmi+Viale+di+Trastevere+53+Roma", "로컬이 사랑하는 얇고 바삭한 로마식 피자 노포", "🇮🇹 로컬 호평"],
+        [10, "로마", "Ma Che Siete Venuti a Fà", "펍", 4.6, 3894, "이탈리아 로컬 크래프트 비어 (16탭)", "워크인", "https://www.football-pub.com/", "https://www.google.com/maps/search/?api=1&query=Ma+Che+Siete+Venuti+a+Fa+Via+Benedetta+25+Roma", "트라스테베레 유명 수제맥주 펍, 저녁 2차 추천", "🇮🇹 로컬 호평"],
+        [11, "소렌토", "Trattoria dei Mori", "식당", 4.8, 1980, "뇨끼 알라 소렌티나, 해산물 파스타", "예약 필수", "https://trattoriadeimori.plateform.app/reserve", "https://www.google.com/maps/search/?api=1&query=Trattoria+dei+Mori+Via+San+Nicola+20+Sorrento", "한국인 극찬 1순위, 타소 광장 인근·친절도 최상", "🇰🇷 한국인 호평"],
+        [12, "소렌토", "Ristorante Bagni Delfino", "식당", 4.6, 2410, "봉골레, 그릴 문어, 레몬 파스타", "예약 필수", "https://www.ristoranteildelfinosorrento.com/", "https://www.google.com/maps/search/?api=1&query=Ristorante+Bagni+Delfino+Via+Marina+Grande+216+Sorrento", "마리나 그란데 바다 위 석양 테라스석 예약 필수", "🇰🇷 한국인 호평"],
+        [13, "소렌토", "Ristorante 'O Parrucchiano La Favorita", "식당", 4.1, 7784, "카넬로니 원조, 레몬 리조또", "예약 권장", "https://www.parrucchiano.com/", "https://www.google.com/maps/search/?api=1&query=O+Parrucchiano+La+Favorita+Corso+Italia+71+Sorrento", "1868년 오픈 레몬 나무 정원 분위기 명소", "🇰🇷 한국인 호평"],
+        [14, "소렌토", "Trattoria Da Emilia dal 1947", "식당", 4.2, 3573, "해산물 튀김, 뇨끼, 봉골레", "워크인", "https://www.daemilia.it/", "https://www.google.com/maps/search/?api=1&query=Trattoria+Da+Emilia+Via+Marina+Grande+62+Sorrento", "마리나 그란데 바닷가 가성비 노포, 오픈런 추천", "🇰🇷 한국인 호평"],
+        [15, "소렌토", "Raki Gelateria", "카페", 4.8, 2650, "아보카도·레몬·리코타 젤라또", "워크인", "https://www.rakigelato.com/", "https://www.google.com/maps/search/?api=1&query=Raki+Via+San+Cesareo+48+Sorrento", "구시가지 최고 평점 수제 젤라또 맛집", "🇰🇷 한국인 호평"],
+        [16, "소렌토", "La Cantinaccia del Popolo", "식당", 4.7, 6729, "라구 파스타, 생햄·치즈 플래터", "예약 불가 (오픈런)", "https://www.google.com/maps/search/?api=1&query=La+Cantinaccia+del+Popolo+Sorrento", "https://www.google.com/maps/search/?api=1&query=La+Cantinaccia+del+Popolo+Vico+Terzo+Rota+6+Sorrento", "현지인·미식가 줄서는 소렌토 대표 가성비 노포", "🇮🇹 로컬 호평"],
+        [17, "소렌토", "Inn Bufalito", "식당", 4.7, 2950, "부팔라 모짜렐라, 버팔로 버거·파스타", "예약 권장", "https://www.innbufalito.it/", "https://www.google.com/maps/search/?api=1&query=Inn+Bufalito+Vico+II+Fuoro+21+Sorrento", "구시가지 골목 안쪽 캄파니아 물소치즈 전문점", "🇮🇹 로컬 호평"],
+        [18, "소렌토", "Il Buco", "식당", 4.5, 1032, "지중해 해산물 코스 (미쉐린 1스타)", "예약 필수", "https://www.ilbucoristorante.it/", "https://www.google.com/maps/search/?api=1&query=Il+Buco+Piazza+Sant+Antonino+5+Sorrento", "기념일 저녁 추천, 16세기 수도원 지하 미쉐린 레스토랑", "🇮🇹 로컬 호평"],
+        [19, "소렌토", "Pizzeria da Franco", "식당", 4.4, 3400, "정통 나폴리 화덕 마르게리타", "워크인", "https://www.google.com/maps/search/?api=1&query=Pizzeria+da+Franco+Corso+Italia+265+Sorrento", "https://www.google.com/maps/search/?api=1&query=Pizzeria+da+Franco+Corso+Italia+265+Sorrento", "현지인이 즐겨 찾는 합리적 가격의 나폴리 화덕피자", "🇮🇹 로컬 호평"],
+        [20, "소렌토", "The English Inn", "펍", 4.5, 1320, "생맥주, 리몬첼로 스프리츠", "워크인", "https://www.englishinn-rooms.it/en/english-inn-pub/", "https://www.google.com/maps/search/?api=1&query=English+Inn+Pub+Corso+Italia+55+Sorrento", "Corso Italia 가든 테라스 펍, 저녁 한잔 추천", "🇮🇹 로컬 호평"],
+        [21, "아말피", "Trattoria da Gemma", "식당", 4.7, 1650, "레몬 리조또, 제노베제 파스타", "예약 필수", "https://trattoria.trattoriadagemma.com/booking/", "https://www.google.com/maps/search/?api=1&query=Trattoria+Da+Gemma+Via+Fra+Gerardo+Sasso+11+Amalfi", "1872년 전통 아말피 대표 맛집, 테라스석 사전예약", "🇰🇷 한국인 호평"],
+        [22, "아말피", "Pasticceria Andrea Pansa", "카페", 4.7, 3210, "스폴리아텔라, 레몬 딜라이트", "워크인", "https://www.pasticceriapansa.com/", "https://www.google.com/maps/search/?api=1&query=Pasticceria+Andrea+Pansa+Piazza+Duomo+40+Amalfi", "1830년 오픈, 두오모 바로 앞 필수 디저트 카페", "🇰🇷 한국인 호평"],
+        [23, "아말피", "Trattoria Da Maria", "식당", 4.6, 3330, "레몬 파스타, 해산물 튀김, 화덕피자", "예약 권장", "https://www.amalfitrattoriadamaria.com/en/", "https://www.google.com/maps/search/?api=1&query=Trattoria+Da+Maria+Via+Lorenzo+D+Amalfi+14+Amalfi", "1968년 오픈 두오모 인근, 한국인 만족도 높은 가정식", "🇰🇷 한국인 호평"],
+        [24, "아말피", "Cuoppo d'Amalfi", "식당", 4.5, 2900, "해산물 모둠 튀김 (쿠오포)", "워크인", "https://www.google.com/maps/search/?api=1&query=Cuoppo+d+Amalfi+Via+Supportico+Rua+6+Amalfi", "https://www.google.com/maps/search/?api=1&query=Cuoppo+d+Amalfi+Via+Supportico+Rua+6+Amalfi", "두오모 골목길 종이콘 해산물 튀김·맥주 간식", "🇰🇷 한국인 호평"],
+        [25, "아말피", "Ristorante Marina Grande", "식당", 4.5, 1950, "해산물 파스타, 새우 요리", "예약 필수", "https://www.ristorantemarinagrande.com/en/", "https://www.google.com/maps/search/?api=1&query=Ristorante+Marina+Grande+Viale+della+Regione+4+Amalfi", "미쉐린 추천, 해변 바로 앞 오션뷰 테라스 레스토랑", "🇰🇷 한국인 호평"],
+        [26, "아말피", "L'Abside", "식당", 4.6, 1120, "아말피 레몬 탈리올리니, 제노베제", "예약 권장", "https://ristorantelabside.it/en/", "https://www.google.com/maps/search/?api=1&query=Ristorante+L+Abside+Piazza+dei+Dogi+31+Amalfi", "Piazza dei Dogi 조용한 광장, 현지인 추천 트라토리아", "🇮🇹 로컬 호평"],
+        [27, "아말피", "Taverna degli Apostoli", "식당", 4.6, 890, "수제 지티 제노베제, 해산물 스페셜", "예약 권장", "https://www.google.com/maps/search/?api=1&query=Taverna+degli+Apostoli+Via+Sant+Anna+1+Amalfi", "https://www.google.com/maps/search/?api=1&query=Taverna+degli+Apostoli+Via+Sant+Anna+1+Amalfi", "관광객 거리 벗어난 숨은 로컬 미식 식당", "🇮🇹 로컬 호평"],
+        [28, "아말피", "A' Paranza (아트라니)", "식당", 4.5, 700, "신선한 지중해 해산물 파스타·생선", "예약 필수", "https://www.ristoranteparanza.com/", "https://www.google.com/maps/search/?api=1&query=A+Paranza+Via+Dragone+1+Atrani", "아말피에서 도보 10분 이웃마을 아트라니 미쉐린 추천", "🇮🇹 로컬 호평"],
+        [29, "아말피", "Sensi Restaurant", "식당", 4.7, 680, "현대적 지중해 파인다이닝 (미쉐린 1스타)", "예약 필수", "https://www.sensiamalfi.it/", "https://www.google.com/maps/search/?api=1&query=Sensi+Restaurant+Via+Pietro+Comite+4+Amalfi", "바다 전망 테라스에서 즐기는 아말피 최고급 다이닝", "🇮🇹 로컬 호평"],
+        [30, "아말피", "Gerry's Pub", "펍", 4.7, 665, "로컬 에일, 아페롤 스프리츠", "워크인", "https://www.gerryspub.it/", "https://www.google.com/maps/search/?api=1&query=Gerrys+Pub+Piazza+Gaetano+Amodio+3+Amalfi", "포제롤라 언덕 로컬 펍(아말피 중심 차량 5~10분), 야경 굿", "🇮🇹 로컬 호평"],
     ]
     budget_items = [
-        [1, "항공 (유류/세금)", "출국편 ICN→FCO 유류할증료·세금 (2인)", 340000, 70000, "확정", "대한항공 이코노미 2인 발권 완료 (비즈니스 승급 시 125,000마일)"],
-        [2, "항공 (유류/세금)", "귀국편 FCO→ICN 유류할증료·세금 (2인 예상)", 396000, 105000, "예상", "성수기 이코노미 1인 52,500마일 + 유류할증료·세금 약 ₩198,000×2"],
+        [1, "항공 (유류/세금)", "출국편 ICN→FCO 유류할증료·세금 (2인)", 340000, 70000, "확정", "대한항공 KE931 이코노미 2인 발권 완료 (비즈니스 승급 시 125,000마일)"],
+        [2, "항공 (유류/세금)", "귀국편 FCO→ICN 유류할증료·세금 (2인 예상)", 610000, 105000, "예상", "2027년 1월 17단계 인하 기준: 1인 유류 ₩232,900 + 유럽발 공항세 약 ₩72,000 (약 ₩305,000×2)"],
         [3, "숙소", "로마 입국 숙소 (9/22, 1박 예상)", 300000, 0, "예상", "테르미니 북서/정문 안전구역 호텔 1박 예상가"],
         [4, "숙소", "로마 복귀 숙소 (9/29~10/2, 3박 확정)", 716500, 0, "확정", "도심 속 아늑한 헤이븐 (Urban Cozy Haven) €500.00 (결제 예정 2027-09-16)"],
         [5, "숙소", "소렌토 숙소 (9/23~9/26, 3박 확정)", 1064719, 0, "확정", "Sorrento Time €719 + 현장 도시세 €24 포함"],
@@ -379,7 +329,7 @@ def _sample_dataset() -> dict[str, list[list[Any]]]:
         [9, "투어·입장권", "바티칸·콜로세움·빌라 침브로네 등 (2인)", 350000, 0, "예상", "사전 온라인 예매 수수료 포함"],
     ]
     prep_tasks = [
-        [1, "2027-01-15", "숙소·항공 마감", "대한항공 마일리지 부족분 확보 & 귀국편(FCO→ICN) 2인 발권", "필수", "진행중", "https://www.koreanair.com/", "유류할증료·보너스 좌석 모니터링 후 발권 완료"],
+        [1, "2027-01-15", "숙소·항공 마감", "대한항공 마일리지 부족분 확보 & 귀국편(FCO→ICN) 2인 발권", "필수", "진행중", "https://www.koreanair.com/", "🔥 2027년 1월 유류할증료 17단계 대폭 인하 확정(25단계→17단계, 2인 약 ₩20.7만 절감)! 마일리지 부족분(약 9,250~10,500M) 확보 후 1월 내 발권 적기!"],
         [2, "2027-03-31", "숙소·항공 마감", "로마 미정 숙소 예약 (입국 9/22 1박)", "필수", "미완료", "https://www.booking.com/", "테르미니 북서/정문 치안 안전 구역·24h 프런트·짐보관 (모니터링 4곳: iQ Hotel Roma / The Hive / UNA Decò / Artemide)"],
         [3, "2027-06-01", "교통 예매", "이탈리아 고속열차 얼리버드 예매 (로마↔나폴리/살레르노)", "필수", "미완료", "https://www.trenitalia.com/en.html", "출발 3~4개월 전 오픈 시 Super Economy 특가 예매 (Italo와 비교)"],
         [4, "2027-07-15", "행정·결제·통신", "여권 유효기간 확인 (귀국일 기준 6개월+ 권장) & EU ETIAS 신청 여부 확인", "필수", "미완료", "https://travel-europe.europa.eu/etias_en", "2027년 시행 시 온라인 사전 승인 필수 (1인 €7)"],
@@ -394,6 +344,7 @@ def _sample_dataset() -> dict[str, list[list[Any]]]:
         [13, "2027-09-15", "행정·결제·통신", "해외 여행자 보험 가입 (휴대품·항공지연·의료비 보장)", "권장", "미완료", "https://www.kakaopay.com/", "출발 1주 전 2인 일괄 가입"],
         [14, "2027-09-16", "숙소·항공 마감", "로마 복귀 도심 속 아늑한 헤이븐(Urban Cozy Haven) 결제 승인 확인", "필수", "미완료", "https://www.airbnb.co.kr/", "€500.00 자동 결제 확인 (무료취소 마감 9/24 14:00, 화재경보기 미구비)"],
         [15, "2027-01-05", "숙소·항공 마감", "로마 3박 숙소(Urban Cozy Haven) 게스트 인원 성인 1→2명 수정 확인", "필수", "미완료", "https://www.airbnb.co.kr/", "현재 예약 확인서에 성인 1명으로 등록됨. 에어비앤비 예약 변경 요청으로 2명 수정 및 추가요금 여부 확인."],
+        [16, "2027-08-15", "사전예약·입장권", "포지타노 절벽 테니스 코트 예약 (Tennis al Settimo Piano · 9/27 방문)", "권장", "미완료", "https://www.tennispositano.it/en/index.html", "Viale Pasitea 82(Piazza dei Mulini 도보 1분) · ★4.8 · €60/시간(인조잔디·라켓/볼 대여·샤워실) · 사전예약 필수 · 우천 외 취소 불가 · 현금(EUR) 결제 대비"],
     ]
     return {
         "accommodations": accommodations,
@@ -492,7 +443,8 @@ def init_db(db_path: Path = DB_PATH) -> None:
                 reservation_status TEXT DEFAULT '워크인',
                 reservation_url TEXT DEFAULT '',
                 google_maps_url TEXT DEFAULT '',
-                note TEXT DEFAULT ''
+                note TEXT DEFAULT '',
+                review_group TEXT DEFAULT '🇰🇷 한국인 호평'
             );
 
             CREATE TABLE IF NOT EXISTS budget_items (
@@ -1019,14 +971,20 @@ def add_itinerary_item(
 def fetch_dining_spots(
     city: str | None = None,
     category: str | None = None,
+    review_group: str | None = None,
     db_path: Path = DB_PATH,
 ) -> list[dict[str, Any]]:
     if is_cloud_backend():
         rows = _read_gsheet_table("dining_spots")
+        for r in rows:
+            if not str(r.get("review_group", "")).strip():
+                r["review_group"] = "🇰🇷 한국인 호평"
         if city and city != "전체":
             rows = [r for r in rows if r["city"] == city]
         if category and category != "전체":
             rows = [r for r in rows if r["category"] == category]
+        if review_group and review_group != "전체":
+            rows = [r for r in rows if r.get("review_group") == review_group]
         rows.sort(key=lambda r: (-float(r["rating"]), -int(r["review_count"]), int(r["id"])))
         return rows
 
@@ -1038,6 +996,9 @@ def fetch_dining_spots(
     if category and category != "전체":
         query += " AND category = ?"
         params.append(category)
+    if review_group and review_group != "전체":
+        query += " AND review_group = ?"
+        params.append(review_group)
     query += " ORDER BY rating DESC, review_count DESC, id ASC"
     with get_connection(db_path) as conn:
         return [dict(r) for r in conn.execute(query, params).fetchall()]
@@ -1055,6 +1016,7 @@ def add_dining_spot(
     reservation_url: str = "",
     google_maps_url: str = "",
     note: str = "",
+    review_group: str = "🇰🇷 한국인 호평",
     db_path: Path = DB_PATH,
 ) -> None:
     if is_cloud_backend():
@@ -1073,6 +1035,7 @@ def add_dining_spot(
                 reservation_url.strip(),
                 google_maps_url.strip(),
                 note.strip(),
+                review_group.strip(),
             ],
             value_input_option="USER_ENTERED",
         )
@@ -1084,8 +1047,8 @@ def add_dining_spot(
             """
             INSERT INTO dining_spots (
                 city, name, category, rating, review_count, signature_menu,
-                reservation_status, reservation_url, google_maps_url, note
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                reservation_status, reservation_url, google_maps_url, note, review_group
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 city,
@@ -1098,6 +1061,7 @@ def add_dining_spot(
                 reservation_url.strip(),
                 google_maps_url.strip(),
                 note.strip(),
+                review_group.strip(),
             ),
         )
 
