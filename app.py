@@ -886,29 +886,30 @@ with tab2:
 
     st.divider()
 
-    # --- Outbound Confirmed Flight Card ---
-    st.subheader("🛫 출국편 항공권 (확정)")
+    # --- Outbound & Return Confirmed Flight Cards ---
+    st.subheader("✈️ 출국·귀국 항공편 (왕복 2인 마일리지 발권 확정)")
     st.markdown(
         """
         <div class="confirmed-flight-card">
-            ✅ <strong>[예약 확정] 인천(ICN) → 로마(FCO) · 대한항공 KE931 (A350-900) 마일리지 출국편</strong><br/>
-            • 운항 시각: <strong>2027-09-22 (수) 14:05 ICN 출발 → 19:35 FCO 도착</strong> (평수기 직항)<br/>
-            • 발권 내역: <strong>2인 이코노미 마일리지 발권 완료</strong> (1인 35,000마일 / 합계 70,000마일 · 비즈니스 승급 목표 125,000마일)
+            ✅ <strong>[출국 확정] 인천(ICN T2) → 로마(FCO T3) · 대한항공 KE 931 (Airbus A350-900)</strong><br/>
+            • 운항 시각: <strong>2027-09-22 (수) 13:20 ICN T2 출발 → 19:30 FCO T3 도착</strong> (13시간 10분 · 평수기 직항)<br/>
+            • 발권 내역: <strong>2인 일반석(X) 별도 발권 확정</strong> · 1인 35,000마일 + ₩256,900 (유류 ₩232,900 + 세금 ₩24,000) → <strong>2인 70,000마일 + ₩513,800</strong> · 무료수하물 1PC · 무료환불 ~2027-06-23
+        </div>
+        <div class="confirmed-flight-card" style="margin-top: 8px;">
+            ✅ <strong>[귀국 확정] 로마(FCO T3) → 인천(ICN T2) · 대한항공 KE 932 (Airbus A350-900)</strong><br/>
+            • 운항 시각: <strong>2027-10-02 (토) 21:25 FCO T3 출발 → 10/3 (일) 15:55 ICN T2 도착</strong> (11시간 30분 · 성수기 직항)<br/>
+            • 발권 내역: <strong>2인 일반석(X) 별도 발권 확정</strong> · 1인 52,500마일 + ₩343,700 (항공사부과금 ₩284,700 + 공항세 ₩59,000) → <strong>2인 105,000마일 + ₩687,400</strong> · 무료수하물 1PC · 무료환불 ~2027-07-03<br/>
+            • 왕복 2인 총계: <strong>175,000마일 + ₩1,201,200</strong> (※ 별도 예약번호 2인 나란히 사전 좌석 배정 및 동승자 예약 연결(TCP) 권장)
         </div>
         """,
         unsafe_allow_html=True,
     )
 
-    # --- Return Flight Monitoring (Fuel Surcharge + Taxes & Mileage Award) ---
-    st.subheader("🛬 귀국편 마일리지 발권 모니터링 (로마 FCO → 인천 ICN · KE932)")
-    st.success(
-        "🔥 **2027년 1월 발권분 유류할증료 17단계 대폭 인하 확정!** "
-        "(2026년 12월 25단계 → 2027년 1월 17단계 · 유럽 편도 유류 ₩336,400 → **₩232,900**, 2인 합계 약 **₩207,000 절감**)"
-    )
+    # --- Return Flight Historical Fuel Surcharge Log ---
+    st.subheader("🛬 귀국편 유류할증료·세금 기록 (로마 FCO → 인천 ICN · KE 932)")
     st.caption(
-        "• 귀국 목표편: **대한항공 KE932 (2027-10-02 토 · FCO 22:00 출발 → ICN 익일 17:25 도착)**\n"
-        "• 유류할증료(YQ)는 **매월 1일 발권일 기준 월 단위 고시**되며, 유럽발(FCO→ICN)은 EUR 기준 공항세·유류에 일일 환율이 반영됩니다. "
-        "(매월 차월 공시 발표 시 자동 누적 기록)"
+        "• 귀국 확정편: **대한항공 KE 932 (2027-10-02 토 · FCO T3 21:25 출발 → ICN T2 익일 15:55 도착)**\n"
+        "• 유류할증료(YR)는 매월 1일 발권일 기준 고시되며, 실발권(2026-12-31, ₩343,700/인) 및 월별 공시 추이를 함께 보관합니다."
     )
     flight_logs = db.fetch_return_flight_logs()
 
@@ -995,9 +996,9 @@ with tab2:
 
             fl4, fl5, fl6, fl7 = st.columns(4)
             fl_cabin = fl4.selectbox("좌석 유형", ["이코노미 (마일리지)", "비즈니스 (마일리지)"])
-            fl_tax = fl5.number_input("유류할증료·세금 (KRW, 1인)", min_value=0, max_value=2000000, value=198000, step=5000)
+            fl_tax = fl5.number_input("유류할증료·세금 (KRW, 1인)", min_value=0, max_value=2000000, value=343700, step=5000)
             fl_miles = fl6.number_input("필요 마일리지 (1인)", min_value=0, max_value=500000, value=52500, step=500)
-            fl_seat = fl7.selectbox("좌석 현황", ["좌석 2석", "좌석 1석", "대기", "매진"])
+            fl_seat = fl7.selectbox("좌석 현황", ["발권 확정 ✅", "좌석 2석", "좌석 1석", "대기", "매진"])
 
             fl_note = st.text_input("메모", placeholder="예: 10/2 로마→인천 성수기 유류할증료 변동 확인")
             if st.form_submit_button("💾 귀국편 기록 저장", width="stretch"):
@@ -1021,13 +1022,22 @@ with tab2:
     confirmed_summary = [
         {
             "구분": "항공권 (출국)",
-            "도시/노선": "인천(ICN) → 로마(FCO)",
-            "항목명": "대한항공 (KE) 마일리지 2인",
-            "일정": "2027-09-22",
-            "금액/마일리지": "70,000 마일 (2인)",
-            "예약번호": "발권 확정",
-            "무료취소 마감": "대한항공 마일리지 규정",
-        }
+            "도시/노선": "인천(ICN T2) → 로마(FCO T3)",
+            "항목명": "대한항공 KE 931 (A350-900 · X 일반석 2인)",
+            "일정": "2027-09-22 13:20 → 19:30",
+            "금액/마일리지": "70,000 마일 + ₩513,800 (2인)",
+            "예약번호": "2인 별도 발권 확정",
+            "무료취소 마감": "2027-06-23 (출발 91일 전)",
+        },
+        {
+            "구분": "항공권 (귀국)",
+            "도시/노선": "로마(FCO T3) → 인천(ICN T2)",
+            "항목명": "대한항공 KE 932 (A350-900 · X 일반석 2인)",
+            "일정": "2027-10-02 21:25 → 10/3 15:55",
+            "금액/마일리지": "105,000 마일 + ₩687,400 (2인)",
+            "예약번호": "2인 별도 발권 확정",
+            "무료취소 마감": "2027-07-03 (출발 91일 전)",
+        },
     ]
     for a in confirmed_acc:
         confirmed_summary.append(
